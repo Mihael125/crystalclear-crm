@@ -120,26 +120,75 @@ enum Organizador {
         normalizar(t).components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
     }
 
-    /// Cliente rápido: saca el teléfono, toma las primeras palabras como nombre y busca "lo refirió X".
+    // ----- Cliente rápido -----
+
+    static let ciudadesZona = ["The Woodlands", "Sugar Land", "League City", "Missouri City", "Jersey Village", "Deer Park", "La Porte",
+        "New Caney", "Houston", "Tomball", "Cypress", "Spring", "Katy", "Humble", "Kingwood", "Conroe", "Magnolia", "Pearland",
+        "Pasadena", "Baytown", "Friendswood", "Richmond", "Rosenberg", "Atascocita", "Klein", "Montgomery", "Waller", "Hockley",
+        "Porter", "Fulshear", "Bellaire", "Stafford", "Channelview", "Crosby", "Huffman", "Willis", "Galveston", "Webster",
+        "Seabrook", "Hempstead", "Brookshire", "Manvel", "Alvin", "Splendora", "Pinehurst", "Prairie View", "Aldine", "Copperfield",
+        "Bridgeland", "Cinco Ranch", "Shenandoah", "Oak Ridge North", "Dickinson", "Texas City", "Santa Fe", "Kemah", "Sealy",
+        "Navasota", "Cleveland", "Dayton", "Mont Belvieu", "South Houston", "Galena Park", "Meadows Place", "West University Place",
+        "Hedwig Village", "Spring Valley", "Bunker Hill Village", "Piney Point Village", "Hunters Creek Village", "Nassau Bay",
+        "Clear Lake", "Rosharon", "Needville", "Sienna"]
+    private static let sufijosCalle = "(?:Street|St|Road|Rd|Drive|Dr|Lane|Ln|Avenue|Ave|Av|Boulevard|Blvd|Court|Ct|Way|Parkway|Pkwy|Circle|Cir|Trail|Trl|Highway|Hwy|Freeway|Fwy|Loop|Place|Pl|Terrace|Ter|Crossing|Xing|Bend|Cove|Cv|Run|Path|Pass|Point|Pt|Ridge|Square|Sq|Hollow|Holw|Landing|Ldg|Manor|Walk|Row|Alley|Aly|Expressway|Expy|Trace|Trce|Plaza|Plz)"
+    private static var patronCiudades: String {
+        ciudadesZona.sorted { $0.count > $1.count }.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
+    }
+    private static let reTelefono = try! NSRegularExpression(pattern: #"(\+?1[\s.-]?)?\(?(\d{3})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})"#)
+    private static let reDireccion = try! NSRegularExpression(
+        pattern: #"\b\d{1,6}\s+(?:[NSEW]\.?\s+|North\s+|South\s+|East\s+|West\s+)?(?:[A-Za-zÀ-ÿ0-9'.-]+\s+){0,4}"# + sufijosCalle +
+            #"\b\.?(?:,?\s*(?:Apt|Apartment|Unit|Suite|Ste|#)\.?\s*#?\s*[A-Za-z0-9-]+)?"#, options: [.caseInsensitive])
+    private static let reCola = try! NSRegularExpression(
+        pattern: #"^\s*,?\s*(?:("# + patronCiudades + #")\b)?\s*,?\s*(?:(?:TX|Texas)\b\.?)?\s*,?\s*(\d{5})?(?:-\d{4})?"#, options: [.caseInsensitive])
+    private static let reCiudad = try! NSRegularExpression(pattern: #"\b("# + patronCiudades + #")\b"#, options: [.caseInsensitive])
+    private static let reCorreo = try! NSRegularExpression(pattern: #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#)
+
+    /// Cliente rápido: saca teléfono, dirección, ciudad, correo, nombre y "lo refirió X".
     static func cliente(_ texto: String) -> Cliente {
-        let patronTel = #"(\+?1[\s.-]?)?\(?(\d{3})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})"#
+        let ns = texto as NSString
+        let todo = NSRange(location: 0, length: ns.length)
         var telefono = ""
-        var inicio = texto
-        if let r = texto.range(of: patronTel, options: .regularExpression) {
-            let digitos = texto[r].filter(\.isNumber).suffix(10)
-            if digitos.count == 10 {
-                let d = Array(digitos)
-                telefono = "(\(String(d[0..<3]))) \(String(d[3..<6]))-\(String(d[6..<10]))"
-            }
-            inicio = String(texto[..<r.lowerBound])
+        var resto = texto
+        let tel = reTelefono.firstMatch(in: texto, range: todo)
+        if let tel {
+            telefono = "(\(ns.substring(with: tel.range(at: 2)))) \(ns.substring(with: tel.range(at: 3)))-\(ns.substring(with: tel.range(at: 4)))"
+            resto = ns.replacingCharacters(in: tel.range, with: String(repeating: " ", count: tel.range.length))
         }
+        let nr = resto as NSString
+        var direccion = "", ciudad = "", zip = ""
+        let dir = reDireccion.firstMatch(in: resto, range: NSRange(location: 0, length: nr.length))
+        if let dir {
+            direccion = nr.substring(with: dir.range).trimmingCharacters(in: CharacterSet(charactersIn: " ,."))
+            let desde = dir.range.location + dir.range.length
+            if let c = reCola.firstMatch(in: resto, range: NSRange(location: desde, length: nr.length - desde)) {
+                if c.range(at: 1).location != NSNotFound { ciudad = nr.substring(with: c.range(at: 1)) }
+                if c.range(at: 2).location != NSNotFound { zip = nr.substring(with: c.range(at: 2)) }
+            }
+        }
+        if ciudad.isEmpty, let c = reCiudad.firstMatch(in: resto, range: NSRange(location: 0, length: nr.length)) {
+            ciudad = nr.substring(with: c.range(at: 1))
+        }
+        if let oficial = ciudadesZona.first(where: { $0.lowercased() == ciudad.lowercased() }) { ciudad = oficial }
+        if !zip.isEmpty { ciudad = ciudad.isEmpty ? "TX \(zip)" : "\(ciudad), TX \(zip)" }
+        let correo = reCorreo.firstMatch(in: texto, range: todo).map { ns.substring(with: $0.range) } ?? ""
+
+        // El nombre son las primeras palabras, antes de cualquier número, teléfono o dirección.
+        var corte = ns.length
+        if let tel { corte = min(corte, tel.range.location) }
+        if let dir { corte = min(corte, dir.range.location) }
+        let digito = ns.rangeOfCharacter(from: .decimalDigits)
+        if digito.location != NSNotFound { corte = min(corte, digito.location) }
+        let inicio = ns.substring(to: corte)
         let primero = inicio.split(whereSeparator: { ",.\n".contains($0) }).first.map(String.init) ?? inicio
         let nombre = primero.split(separator: " ").prefix(3).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+
         var referido = ""
         if let r = texto.range(of: #"refiri[oó]\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+(\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?"#, options: .regularExpression) {
             referido = String(texto[r]).components(separatedBy: " ").dropFirst().joined(separator: " ")
         }
-        return Cliente(id: UUID().uuidString, nombre: nombre, telefono: telefono,
+        return Cliente(id: UUID().uuidString, nombre: nombre, telefono: telefono, correo: correo,
+                       direccion: direccion, ciudad: ciudad,
                        origen: referido.isEmpty ? "" : "Referido", referidoPor: referido,
                        notas: texto.trimmingCharacters(in: .whitespacesAndNewlines))
     }

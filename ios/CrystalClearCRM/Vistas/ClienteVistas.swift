@@ -292,6 +292,8 @@ struct AgregarRapidoView: View {
                     Section("Revisa y guarda") {
                         TextField("Nombre", text: campo(\.nombre))
                         TextField("Teléfono", text: campo(\.telefono)).keyboardType(.phonePad)
+                        TextField("Correo", text: campo(\.correo)).keyboardType(.emailAddress).textInputAutocapitalization(.never)
+                        TextField("Dirección", text: campo(\.direccion))
                         TextField("Ciudad", text: campo(\.ciudad))
                         TextField("Origen", text: campo(\.origen))
                         TextField("Referido por", text: campo(\.referidoPor))
