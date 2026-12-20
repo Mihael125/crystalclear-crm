@@ -15,7 +15,7 @@ final class Repositorio: ObservableObject {
     @Published var sistemas: [Sistema] = []
     @Published var sesionId: String?
 
-    private let db = Firestore.firestore()
+    private lazy var db = Firestore.firestore()
     private var empresa: DocumentReference { db.collection("empresas").document("crystalclear") }
     private var escuchas: [ListenerRegistration] = []
 

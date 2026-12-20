@@ -6,7 +6,7 @@ import UserNotifications
 
 final class Delegado: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ app: UIApplication, didFinishLaunchingWithOptions opciones: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        FirebaseApp.configure()
+        if FirebaseApp.app() == nil { FirebaseApp.configure() }
         UNUserNotificationCenter.current().delegate = self
         return true
     }
@@ -33,6 +33,9 @@ struct CrystalClearApp: App {
     @UIApplicationDelegateAdaptor(Delegado.self) private var delegado
     @StateObject private var repo = Repositorio()
     @StateObject private var nav = Navegacion.compartida
+
+    // Firebase tiene que estar listo antes de crear el Repositorio.
+    init() { if FirebaseApp.app() == nil { FirebaseApp.configure() } }
 
     var body: some Scene {
         WindowGroup {
