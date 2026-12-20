@@ -31,6 +31,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             REVERSED_CLIENT_ID="$RCID" build | tee xcodebuild.log | grep -E "error:|warning: unre|BUILD" || true
           test -d "build/Build/Products/Release-iphoneos/CrystalClear CRM.app"
+          test -f "build/Build/Products/Release-iphoneos/CrystalClear CRM.app/GoogleService-Info.plist" || { echo "error: falta GoogleService-Info.plist en la app"; exit 1; }
       - name: Empaquetar .ipa
         working-directory: ios
         run: |

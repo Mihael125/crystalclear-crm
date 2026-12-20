@@ -22,9 +22,8 @@ targets:
     scheme: {}
     sources:
       - CrystalClearCRM
-    resources:
       - path: GoogleService-Info.plist
-        optional: true
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.crystalclear.crm
