@@ -10,11 +10,16 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ios/build/SourcePackages
+          key: paquetes-${{ hashFiles('ios/project.yml') }}
       - name: Pruebas de la lógica
         working-directory: ios
         run: |
-          swiftc CrystalClearCRM/Datos/Fechas.swift CrystalClearCRM/Datos/Modelos.swift CrystalClearCRM/Datos/Logica.swift Pruebas/main.swift -o /tmp/pruebas
-          /tmp/pruebas || echo "PRUEBAS_FALLARON=1" >> $GITHUB_ENV
+          D=CrystalClearCRM/Datos
+          swiftc $D/Fechas.swift $D/Modelos.swift $D/Logica.swift Pruebas/main.swift -o /tmp/pruebas && /tmp/pruebas || echo "PRUEBAS_FALLARON=1" >> $GITHUB_ENV
+          swiftc $D/Fechas.swift $D/Modelos.swift $D/Logica.swift $D/Captura.swift PruebasCaptura/main.swift -o /tmp/capturas && /tmp/capturas Pruebas/capturas || echo "PRUEBAS_FALLARON=1" >> $GITHUB_ENV
       - name: Compilar para simulador
         working-directory: ios
         run: |
@@ -34,12 +39,13 @@ jobs:
           xcrun simctl install $ID "$APP"
           foto() { xcrun simctl io $ID screenshot /tmp/$1.png >/dev/null 2>&1; sips -Z 1000 -s format jpeg -s formatOptions 55 /tmp/$1.png --out /tmp/$1.jpg >/dev/null; echo "FOTO:$1:$(base64 -i /tmp/$1.jpg | tr -d '\n')"; }
           viva() { xcrun simctl spawn $ID launchctl list | grep -q com.crystalclear.crm && echo "VIVA:$1" || { echo "SE_CERRO:$1"; echo "SE_CERRO=1" >> $GITHUB_ENV; }; }
+          abrir() { xcrun simctl launch $ID com.crystalclear.crm -demo $1 "$PWD/Pruebas/capturas/formulario.png" >/dev/null; sleep ${3:-4}; viva $2; foto $2; xcrun simctl terminate $ID com.crystalclear.crm || true; }
           xcrun simctl launch $ID com.crystalclear.crm; sleep 12; viva login; foto login; xcrun simctl terminate $ID com.crystalclear.crm
-          for p in hoy cliente completa editar registrar rapido clientes compras lista mas; do
-            xcrun simctl launch $ID com.crystalclear.crm -demo $p >/dev/null; sleep 5; viva $p; foto $p
-            xcrun simctl terminate $ID com.crystalclear.crm || true
-          done
+          for p in hoy cliente completa editar registrar rapido captura clientes compras lista mas vacio; do abrir $p $p; done
           xcrun simctl ui $ID appearance dark
-          xcrun simctl launch $ID com.crystalclear.crm -demo hoy >/dev/null; sleep 5; foto hoy_oscuro
+          for p in hoy cliente registrar lista captura; do abrir $p ${p}_oscuro; done
+          xcrun simctl ui $ID appearance light
+          xcrun simctl ui $ID content_size accessibility-medium
+          for p in hoy cliente registrar compras; do abrir $p ${p}_grande; done
       - name: Resultado
-        run: test -z "$PRUEBAS_FALLARON" && test -z "$SE_CERRO"
+        run: test -z "$PRUEBAS_FALLARON$SE_CERRO"
