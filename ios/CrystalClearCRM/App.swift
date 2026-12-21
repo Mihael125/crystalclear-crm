@@ -42,7 +42,7 @@ struct CrystalClearApp: App {
             RaizView()
                 .environmentObject(repo)
                 .environmentObject(nav)
-                .tint(.marca)
+                .tint(.marcaTexto)
                 .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
         }
     }

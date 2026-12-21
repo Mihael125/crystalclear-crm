@@ -73,6 +73,7 @@ struct HoyView: View {
                             fondo: atrasadas.isEmpty ? .neutroFondo : .alertaFondo, color: atrasadas.isEmpty ? .neutroTexto : .alertaTexto)
                     Resumen(numero: porVencer, texto: "compras por vencer", icono: "shippingbox.fill", fondo: .aguaFondo, color: .aguaTexto)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 if !atrasadas.isEmpty {
                     TituloSeccion(texto: "Atrasadas", icono: "exclamationmark.circle.fill", color: .alertaTexto)
                     ForEach(atrasadas) { c in
@@ -184,7 +185,7 @@ private struct Resumen: View {
             Text(texto).font(.caption).lineLimit(2)
         }
         .foregroundStyle(color)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(12)
         .background(fondo, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }

@@ -30,7 +30,7 @@ struct MasView: View {
             }
             Section("Organizar") {
                 NavigationLink { ProveedoresView() } label: {
-                    Opcion(icono: "storefront.fill", titulo: "Proveedores", detalle: "\(repo.proveedores.count) proveedores" + (repo.esDueno ? " · agregar o editar" : ""))
+                    Opcion(icono: "storefront.fill", titulo: "Proveedores", detalle: (repo.proveedores.count == 1 ? "1 proveedor" : "\(repo.proveedores.count) proveedores") + (repo.esDueno ? " · agregar o editar" : ""))
                 }
                 NavigationLink { SistemasView() } label: {
                     Opcion(icono: "shippingbox.fill", titulo: "Catálogo de sistemas", detalle: "\(repo.sistemas.count) sistemas · nombres y códigos")

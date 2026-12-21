@@ -122,7 +122,7 @@ private struct TarjetaCompra: View {
                     Etiqueta(texto: compra.estado.etiqueta, fondo: fondo, color: color, punto: true)
                 }
                 if porAprobar && repo.esDueno {
-                    HStack { Spacer(); Button { repo.aprobarCompra(compra.id) } label: { Label("Aprobar", systemImage: "checkmark") }.buttonStyle(.borderedProminent) }
+                    HStack { Spacer(); Button { repo.aprobarCompra(compra.id) } label: { Label("Aprobar", systemImage: "checkmark") }.buttonStyle(.borderedProminent).tint(.marca) }
                 }
             }
             .padding(12)
@@ -207,7 +207,7 @@ struct ListaView: View {
                                         .font(.footnote).foregroundStyle(Color.textoSecundario)
                                 }
                                 Spacer()
-                                Button("Recibido") { repo.marcarRecibido(k.id) }.buttonStyle(.bordered).tint(.green)
+                                Button("Recibido") { repo.marcarRecibido(k.id) }.buttonStyle(.bordered).tint(.bienTexto)
                             }
                             .padding(12)
                         }

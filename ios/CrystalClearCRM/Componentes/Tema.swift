@@ -55,7 +55,7 @@ struct Etiqueta: View {
         HStack(spacing: 5) {
             if punto { Circle().fill(color).frame(width: 6, height: 6) }
             if let icono { Image(systemName: icono).font(.caption2.weight(.bold)) }
-            Text(texto).font(.caption.weight(.semibold))
+            Text(texto).font(.caption.weight(.semibold)).lineLimit(1)
         }
         .foregroundStyle(color)
         .padding(.horizontal, 9).padding(.vertical, 4)

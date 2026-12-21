@@ -11,7 +11,7 @@ enum EstadoCliente: String, CaseIterable, Identifiable {
         switch self {
         case .NUEVO: "Nuevo"
         case .POR_LLAMAR: "Por llamar"
-        case .CONSULTANDO: "Lo está consultando"
+        case .CONSULTANDO: "Consultando"
         case .COTIZADO: "Cotizado"
         case .VENDIDO: "Vendido"
         case .INSTALADO: "Instalado"
