@@ -685,7 +685,7 @@ struct RegistrarView: View {
                         RejillaResultados(elegido: resultado) { r in withAnimation(suave) { resultado = r; manual = nil } }
                     }
                     seguimiento.id("seguimiento")
-                    NotaLlamada(nota: $nota)
+                    NotaLlamada(nota: $nota, dictando: $dictando)
                 }
                 .padding(16)
             }
@@ -876,6 +876,7 @@ private struct CierreLlamada: View {
 
 private struct NotaLlamada: View {
     @Binding var nota: String
+    @Binding var dictando: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Nota (opcional)").font(.subtitulo)
