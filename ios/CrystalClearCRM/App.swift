@@ -134,7 +134,7 @@ struct DemoView: View {
                 case "mas": PrincipalView(alCerrarSesion: {}, pestanaInicial: 4)
                 default: PrincipalView(alCerrarSesion: {})
                 }
-            }
+            } else { Color.fondoApp }
         }
         .onAppear { repo.cargarDemo(); listo = true }
     }

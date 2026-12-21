@@ -310,7 +310,9 @@ enum Organizador {
     static func buscarSistema(_ seg: String, _ catalogo: [Sistema]) -> Sistema? {
         let norm = normalizar(seg)
         if let s = catalogo.first(where: { !$0.codigo.isEmpty && norm.contains(normalizar($0.codigo)) }) { return s }
-        let del = Set(palabras(seg).filter { !vacias.contains($0) && Int($0) == nil })
+        // Lo que va después de "para" es el cliente, no el producto.
+        let producto = norm.range(of: #"\bpara\b"#, options: .regularExpression).map { String(norm[..<$0.lowerBound]) } ?? norm
+        let del = Set(palabras(producto).filter { !vacias.contains($0) && Int($0) == nil })
         guard !del.isEmpty else { return nil }
         let tamanos = decimales(seg)
         var mejor: Sistema?
@@ -322,12 +324,14 @@ enum Organizador {
                 if suyas.contains(w) { return acc + 1 }
                 if suyas.contains(where: { $0.count >= 4 && w.count >= 4 && ($0.hasPrefix(String(w.prefix(5))) || w.hasPrefix(String($0.prefix(5)))) }) { return acc + 0.8 }
                 return acc
-            } / Double(suyas.count)
+            }
+            // Pesa más cuánto de lo dicho coincide que lo largo del nombre en el catálogo.
+            p = 0.7 * p / Double(del.count) + 0.3 * p / Double(suyas.count)
             // Si se dijo un tamaño (1.5, 2.5…), gana el sistema de ese tamaño.
             if !tamanos.isEmpty, p > 0 { p += tamanos.isDisjoint(with: decimales(s.nombre + " " + s.modelo)) ? -0.1 : 1 }
             if p > puntos { puntos = p; mejor = s }
         }
-        return puntos >= 0.25 ? mejor : nil
+        return puntos >= 0.35 ? mejor : nil
     }
 
     private static func decimales(_ t: String) -> Set<String> {
