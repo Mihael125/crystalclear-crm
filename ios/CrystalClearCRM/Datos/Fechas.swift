@@ -70,6 +70,8 @@ enum Fechas {
         return "\(dia), \(hora(d))"
     }
 
+    static func dinero(_ v: Double) -> String { v.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US"))) }
+
     static func inicioDelDia(_ d: Date) -> Date { calendario.startOfDay(for: d) }
 
     static func dias(desde a: Date, hasta b: Date) -> Int {

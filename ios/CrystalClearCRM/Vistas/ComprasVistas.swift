@@ -6,6 +6,7 @@ struct ComprasView: View {
     @EnvironmentObject var repo: Repositorio
     @State private var filtro: EstadoCompra?
     @State private var compraRapida = false
+    @State private var editando: Compra?
 
     var body: some View {
         let lista = repo.compras
@@ -20,7 +21,12 @@ struct ComprasView: View {
                     }
                 }
                 if lista.isEmpty { EstadoVacio(icono: "shippingbox", texto: "No hay compras aquí.") }
-                ForEach(lista) { k in TarjetaCompra(compra: k) }
+                ForEach(lista) { k in
+                    TarjetaCompra(compra: k)
+                        .contentShape(Rectangle())
+                        .onTapGesture { editando = k }
+                        .accessibilityAddTraits(.isButton)
+                }
             }
             .padding(16).padding(.bottom, 80)
         }
@@ -28,6 +34,54 @@ struct ComprasView: View {
         .navigationTitle("Compras")
         .overlay(alignment: .bottomTrailing) { BotonAgregar(icono: "cart.badge.plus", etiqueta: "Compra rápida") { compraRapida = true } }
         .sheet(isPresented: $compraRapida) { NavigationStack { CompraRapidaView() } }
+        .sheet(item: $editando) { k in NavigationStack { EditarCompraView(compra: k) } }
+    }
+}
+
+// MARK: - Editar o agregar una compra
+
+struct EditarCompraView: View {
+    @EnvironmentObject var repo: Repositorio
+    @Environment(\.dismiss) private var cerrar
+    @State var compra: Compra
+    var nueva = false
+    @State private var confirmar = false
+    var body: some View {
+        // El equipo puede cambiar lo que está por aprobar; lo aprobado, solo el Dueño.
+        let puede = nueva || repo.esDueno || compra.estado == .POR_APROBAR
+        Form {
+            Section {
+                Picker("Sistema", selection: $compra.sistemaId) {
+                    if compra.sistemaId.isEmpty { Text("Elegir…").tag("") }
+                    ForEach(repo.sistemas.filter { $0.activo || $0.id == compra.sistemaId }.sorted { $0.nombre < $1.nombre }) { Text($0.nombre).tag($0.id) }
+                }
+                .pickerStyle(.navigationLink)
+                Stepper("Cantidad: \(compra.cantidad)", value: $compra.cantidad, in: 1...999)
+                Picker("Para", selection: $compra.clienteId) {
+                    Text("Inventario").tag(String?.none)
+                    ForEach(repo.clientes.sorted { $0.nombre < $1.nombre }) { Text($0.nombre).tag(String?.some($0.id)) }
+                }
+                .pickerStyle(.navigationLink)
+                DatePicker("Comprar antes del", selection: $compra.fechaLimite, displayedComponents: .date)
+            }
+            .disabled(!puede)
+            if compra.estado == .COMPRADA && repo.esDueno {
+                Section { Button("Todavía no lo compro, regresarlo a la lista") { repo.regresarALista(compra.id); cerrar() } }
+            }
+            if !nueva && puede { Section { Button("Eliminar compra", role: .destructive) { confirmar = true } } }
+            if !puede { Section { Text("Ya está aprobada. Solo el Dueño puede cambiarla.").foregroundStyle(Color.textoSecundario) } }
+        }
+        .navigationTitle(nueva ? "Agregar compra" : "Compra").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { cerrar() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Guardar") { if nueva { repo.agregarCompras([compra]) } else { repo.guardar(compra) }; cerrar() }
+                    .disabled(!puede || compra.sistemaId.isEmpty)
+            }
+        }
+        .confirmationDialog("¿Eliminar esta compra?", isPresented: $confirmar, titleVisibility: .visible) {
+            Button("Eliminar", role: .destructive) { repo.eliminarCompra(compra.id); cerrar() }
+        }
     }
 }
 
@@ -82,6 +136,8 @@ struct ListaView: View {
     @EnvironmentObject var repo: Repositorio
     @State private var copiado = false
 
+    private func cuanto(_ d: Int) -> String { d < 0 ? "ya venció" : d == 0 ? "hoy" : d == 1 ? "mañana" : "en \(d) días" }
+
     var body: some View {
         let grupos = repo.listaDeCompra()
         let enCamino = repo.compras.filter { $0.estado == .COMPRADA }
@@ -110,7 +166,7 @@ struct ListaView: View {
                                         Text("Para " + (l.clientes.map(\.nombre) + (l.paraInventario ? ["inventario"] : [])).joined(separator: ", "))
                                             .font(.footnote).foregroundStyle(Color.textoSecundario)
                                         let urgente = l.esUrgente()
-                                        Etiqueta(texto: "Vence \(Fechas.diaCorto(l.fechaLimite))" + (urgente ? " · en \(l.diasRestantes()) días" : ""),
+                                        Etiqueta(texto: "Vence \(Fechas.diaCorto(l.fechaLimite))" + (urgente ? " · \(cuanto(l.diasRestantes()))" : ""),
                                                  fondo: urgente ? .alertaFondo : .neutroFondo, color: urgente ? .alertaTexto : .neutroTexto,
                                                  icono: urgente ? "clock.fill" : "calendar")
                                     }
@@ -120,6 +176,18 @@ struct ListaView: View {
                                             .frame(width: 48, height: 48).overlay(Circle().stroke(Color.marca, lineWidth: 2))
                                     }
                                     .accessibilityLabel("Marcar como comprado")
+                                }
+                                .padding(12)
+                            }
+                            if g.total > 0 {
+                                Divider()
+                                HStack(alignment: .firstTextBaseline) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Total estimado")
+                                        Text("Sin impuestos ni envío" + (g.sinCosto > 0 ? " · \(g.sinCosto) sin costo en el catálogo" : "")).font(.caption).foregroundStyle(Color.textoSecundario)
+                                    }
+                                    Spacer()
+                                    Text(Fechas.dinero(g.total)).font(.headline)
                                 }
                                 .padding(12)
                             }
@@ -166,7 +234,7 @@ struct CompraRapidaView: View {
     var body: some View {
         Group {
             if !revisando {
-                VStack(alignment: .leading, spacing: 12) {
+                ScrollView { VStack(alignment: .leading, spacing: 12) {
                     Text("¿Qué hay que comprar?").font(.title2.bold())
                     Text("Escríbelo o díctalo todo junto. Ej.: \"3 ósmosis sin tanque para María, 6 filtros para inventario, para el viernes\".")
                         .foregroundStyle(Color.textoSecundario)
@@ -174,14 +242,14 @@ struct CompraRapidaView: View {
                         .lineLimit(5...10).padding(14)
                         .background(Color.superficie, in: RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.borde))
                     BotonDictar { texto = unirDictado(texto, $0) }
-                    Spacer()
                     Button {
                         lineas = Organizador.compras(texto, catalogo: repo.sistemas, clientes: repo.clientes)
                         revisando = true
                     } label: { Label("Organizar", systemImage: "sparkles") }
-                    .buttonStyle(BotonPrincipal()).disabled(texto.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .buttonStyle(BotonPrincipal()).disabled(texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(16)
+                .padding(16) }
+                .scrollDismissesKeyboard(.interactively)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
@@ -196,7 +264,7 @@ struct CompraRapidaView: View {
                 .safeAreaInset(edge: .bottom) {
                     HStack {
                         Button("Volver") { revisando = false }.buttonStyle(.bordered).controlSize(.large)
-                        Button("Guardar \(lineas.count) compras") {
+                        Button(lineas.count == 1 ? "Guardar compra" : "Guardar \(lineas.count) compras") {
                             let compras = lineas.compactMap { l -> Compra? in
                                 guard let s = l.sistema else { return nil }
                                 return Compra(id: UUID().uuidString, sistemaId: s.id, cantidad: l.cantidad, clienteId: l.cliente?.id,
@@ -243,8 +311,11 @@ private struct LineaEditable: View {
                         ForEach(repo.sistemas.filter(\.activo)) { s in Text(s.nombre).tag(Sistema?.some(s)) }
                     }
                 }
-                Text("Para \(linea.cliente?.nombre ?? "inventario") · vence \(Fechas.diaCorto(linea.fechaLimite))")
-                    .font(.footnote).foregroundStyle(Color.textoSecundario)
+                Picker("Para", selection: Binding(get: { linea.cliente?.id }, set: { linea.cliente = $0.flatMap(repo.cliente) })) {
+                    Text("Para inventario").tag(String?.none)
+                    ForEach(repo.clientes.sorted { $0.nombre < $1.nombre }) { Text("Para \($0.nombre)").tag(String?.some($0.id)) }
+                }
+                DatePicker("Comprar antes del", selection: $linea.fechaLimite, displayedComponents: .date).font(.footnote)
             }
             .padding(12)
         }

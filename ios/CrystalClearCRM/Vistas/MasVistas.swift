@@ -9,6 +9,7 @@ struct MasView: View {
     @State private var agregandoMiembro = false
     @State private var compraRapida = false
     @State private var versionFoto = 0
+    @State private var quitando: Miembro?
 
     var body: some View {
         let yo = repo.usuarioActual
@@ -40,13 +41,20 @@ struct MasView: View {
                 .buttonStyle(.plain)
             }
             Section("Equipo") {
-                ForEach(repo.miembros) { m in
+                ForEach(repo.miembros.sorted { ($0.activo ? 0 : 1, $0.nombre) < ($1.activo ? 0 : 1, $1.nombre) }) { m in
                     HStack(spacing: 12) {
                         Avatar(nombre: m.nombre, tamano: 40, foto: m.id == yo.id ? Fotos.perfil(m.id) : nil)
                         VStack(alignment: .leading) { Text(m.nombre); Text(m.correo).font(.caption).foregroundStyle(Color.textoSecundario) }
                         Spacer()
-                        Etiqueta(texto: m.rol == .DUENO ? "Dueño" : "Equipo", fondo: m.rol == .DUENO ? .marcaSuave : .neutroFondo,
+                        Etiqueta(texto: !m.activo ? "Sin acceso" : m.rol == .DUENO ? "Dueño" : "Equipo", fondo: m.rol == .DUENO ? .marcaSuave : .neutroFondo,
                                  color: m.rol == .DUENO ? .marcaSuaveTexto : .neutroTexto, punto: true)
+                        if repo.esDueno && m.id != yo.id {
+                            Menu {
+                                if m.activo { Button("Quitar acceso", systemImage: "person.fill.xmark", role: .destructive) { quitando = m } }
+                                else { Button("Dar acceso otra vez", systemImage: "person.fill.checkmark") { var x = m; x.activo = true; repo.guardar(x) } }
+                            } label: { Image(systemName: "ellipsis").frame(width: 36, height: 36) }
+                            .accessibilityLabel("Opciones de \(m.nombre)")
+                        }
                     }
                 }
                 if repo.esDueno {
@@ -58,6 +66,9 @@ struct MasView: View {
             }
         }
         .navigationTitle("Más")
+        .confirmationDialog("¿Quitarle el acceso a \(quitando?.nombre ?? "")?", isPresented: Binding(get: { quitando != nil }, set: { if !$0 { quitando = nil } }), titleVisibility: .visible, presenting: quitando) { m in
+            Button("Quitar acceso", role: .destructive) { var x = m; x.activo = false; repo.guardar(x) }
+        } message: { _ in Text("Deja de ver los clientes y las compras. Lo que ya registró se queda.") }
         .sheet(isPresented: $agregandoMiembro) { NavigationStack { NuevoMiembroView() } }
         .sheet(isPresented: $compraRapida) { NavigationStack { CompraRapidaView() } }
     }

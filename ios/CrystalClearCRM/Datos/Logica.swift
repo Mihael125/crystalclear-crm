@@ -76,6 +76,9 @@ struct GrupoProveedor: Identifiable {
     var id: String { proveedor.id }
     let proveedor: Proveedor
     let lineas: [LineaLista]
+    /// Suma de lo que tiene costo en el catálogo.
+    var total: Double { lineas.reduce(0) { $0 + ($1.sistema.precio ?? 0) * Double($1.cantidad) } }
+    var sinCosto: Int { lineas.filter { $0.sistema.precio == nil }.count }
     func comoTexto() -> String {
         var t = "Pedido CrystalClear para \(proveedor.nombre):"
         for l in lineas {
@@ -173,24 +176,94 @@ enum Organizador {
         if !zip.isEmpty { ciudad = ciudad.isEmpty ? "TX \(zip)" : "\(ciudad), TX \(zip)" }
         let correo = reCorreo.firstMatch(in: texto, range: todo).map { ns.substring(with: $0.range) } ?? ""
 
-        // El nombre son las primeras palabras, antes de cualquier número, teléfono o dirección.
+        // El nombre son las primeras palabras, antes de cualquier número, teléfono, correo o dirección.
         var corte = ns.length
+        if !correo.isEmpty { corte = min(corte, ns.range(of: correo).location) }
         if let tel { corte = min(corte, tel.range.location) }
         if let dir { corte = min(corte, dir.range.location) }
         let digito = ns.rangeOfCharacter(from: .decimalDigits)
         if digito.location != NSNotFound { corte = min(corte, digito.location) }
         let inicio = ns.substring(to: corte)
         let primero = inicio.split(whereSeparator: { ",.\n".contains($0) }).first.map(String.init) ?? inicio
-        let nombre = primero.split(separator: " ").prefix(3).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        let nombre = nombreLimpio(primero)
 
         var referido = ""
-        if let r = texto.range(of: #"refiri[oó]\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+(\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?"#, options: .regularExpression) {
-            referido = String(texto[r]).components(separatedBy: " ").dropFirst().joined(separator: " ")
-        }
+        let re = #"(?:[Rr]efiri[oó]|[Rr]eferid[oa] (?:por|de)|[Rr]ecomend[oó]|[Rr]ecomendad[oa] (?:por|de))\s+((?:mi |su |el |la )?[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?)"#
+        if let m = try? NSRegularExpression(pattern: re).firstMatch(in: texto, range: todo) { referido = ns.substring(with: m.range(at: 1)) }
         return Cliente(id: UUID().uuidString, nombre: nombre, telefono: telefono, correo: correo,
                        direccion: direccion, ciudad: ciudad,
-                       origen: referido.isEmpty ? "" : "Referido", referidoPor: referido,
+                       origen: referido.isEmpty ? origen(texto) : "Referido", referidoPor: referido,
+                       sistemaInteres: interes(texto),
                        notas: texto.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static let palabrasRelleno: Set<String> = ["cliente", "nuevo", "nueva", "nombre", "se", "llama", "es", "el", "la", "senor", "senora", "sr", "sra", "agrega", "agregar", "apunta"]
+    private static let palabrasCorte: Set<String> = ["vive", "viven", "tel", "telefono", "celular", "numero", "direccion", "domicilio", "correo", "email",
+        "quiere", "quieren", "necesita", "esta", "en", "lo", "le", "me", "con", "su", "que", "referido", "referida", "recomendado", "recomendada", "interesado", "interesada", "busca", "llamar", "llamarle"]
+    private static let particulas: Set<String> = ["de", "del", "la", "las", "los", "y"]
+
+    /// Quita "cliente nuevo", "se llama"… y se detiene en palabras como "vive" o "teléfono".
+    static func nombreLimpio(_ t: String) -> String {
+        var salida: [String] = []
+        for p in t.split(whereSeparator: { $0 == " " || $0 == ":" }).map(String.init) {
+            let n = normalizar(p).trimmingCharacters(in: .punctuationCharacters)
+            if salida.isEmpty && palabrasRelleno.contains(n) { continue }
+            if palabrasCorte.contains(n) || salida.count == 5 { break }
+            if !salida.isEmpty, !particulas.contains(n), salida.filter({ !particulas.contains(normalizar($0)) }).count == 3 { break }
+            salida.append(particulas.contains(n) && !salida.isEmpty ? p.lowercased() : p == p.lowercased() ? p.capitalizedPrimera : p)
+        }
+        while let u = salida.last, particulas.contains(normalizar(u)) { salida.removeLast() }
+        return salida.joined(separator: " ")
+    }
+
+    static func interes(_ texto: String) -> String {
+        let t = " " + palabras(texto).joined(separator: " ") + " "
+        var r: [String] = []
+        if ["toda la casa", "casa completa", "casa entera", "whole home", "whole house", "purificacion"].contains(where: t.contains) { r.append("Purificación de toda la casa") }
+        if ["osmosis", "alcalin", " ro "].contains(where: t.contains) { r.append(t.contains("alcalin") ? "Ósmosis inversa alcalina" : "Ósmosis inversa") }
+        if ["suavizador", "ablandador", "softener"].contains(where: t.contains) { r.append("Suavizador") }
+        return r.joined(separator: " + ")
+    }
+
+    static func origen(_ texto: String) -> String {
+        let t = " " + palabras(texto).joined(separator: " ") + " "
+        for (clave, nombre) in [("facebook", "Facebook"), ("instagram", "Instagram"), ("tiktok", "TikTok"), ("tik tok", "TikTok"), ("google", "Google"),
+                                (" pagina web ", "Página web"), ("puerta en puerta", "Puerta en puerta"), (" feria ", "Evento"), (" evento ", "Evento")] where t.contains(clave) { return nombre }
+        return ""
+    }
+
+    /// "llamarle el martes a las 3" → esa fecha. nil si el texto no dice cuándo llamar.
+    static func fechaLlamada(_ texto: String, ahora: Date = Date()) -> Date? {
+        var t = normalizar(texto).replacingOccurrences(of: "\n", with: ". ")
+        guard let r = t.range(of: #"\b(llamar(le|lo|la|les)?|llamenle|llamale|llamen|hablarle|marcarle)\b[^.]*"#, options: .regularExpression) else { return nil }
+        t = String(t[r])
+        var hora = 10, minuto = 0
+        let ns = t as NSString
+        let reHora = try! NSRegularExpression(pattern: #"a las? (\d{1,2})(?::(\d{2}))?(?:\s*(?:y media))?\s*(de la manana|de la tarde|de la noche|am\b|pm\b)?"#)
+        if let m = reHora.firstMatch(in: t, range: NSRange(location: 0, length: ns.length)), let h = Int(ns.substring(with: m.range(at: 1))), h <= 23 {
+            hora = h
+            if m.range(at: 2).location != NSNotFound { minuto = min(59, Int(ns.substring(with: m.range(at: 2))) ?? 0) }
+            if ns.substring(with: m.range).contains("y media") { minuto = 30 }
+            let parte = m.range(at: 3).location == NSNotFound ? "" : ns.substring(with: m.range(at: 3))
+            let deTarde = parte.contains("tarde") || parte.contains("noche") || parte.hasPrefix("p")
+            let deManana = parte.contains("manana") || parte.hasPrefix("a")
+            if hora < 12 && (deTarde || (!deManana && hora < 8)) { hora += 12 }
+            t = ns.replacingCharacters(in: m.range, with: " ")
+        }
+        let p = " " + palabras(t).joined(separator: " ") + " "
+        let cal = Fechas.calendario
+        let base = cal.startOfDay(for: ahora)
+        var dia: Date?
+        if p.contains(" pasado manana ") { dia = cal.date(byAdding: .day, value: 2, to: base) }
+        else if p.contains(" manana ") { dia = cal.date(byAdding: .day, value: 1, to: base) }
+        else if p.contains(" hoy ") { dia = base }
+        else if p.contains(" proxima semana ") || p.contains(" semana que viene ") { dia = cal.date(byAdding: .day, value: 7, to: base) }
+        else if let (_, n) = diasSemana.first(where: { p.contains(" \($0.key) ") }) {
+            dia = cal.nextDate(after: base, matching: DateComponents(weekday: n), matchingPolicy: .nextTime)
+        }
+        guard let dia else { return nil }
+        let f = Seguimiento.a(dia, hora: hora, minuto: minuto)
+        return f > ahora ? f : nil
     }
 
     // ----- Compra rápida -----
@@ -226,7 +299,8 @@ enum Organizador {
     }
 
     private static func cantidad(_ s: String) -> Int {
-        for p in palabras(s) {
+        // "suavizador de 2.5" habla del tamaño, no de la cantidad.
+        for p in palabras(s.replacingOccurrences(of: #"\d+[.,]\d+"#, with: " ", options: .regularExpression)) {
             if let n = Int(p), n > 0, n < 1000 { return n }
             if let n = numeros[p] { return n }
         }
@@ -238,19 +312,27 @@ enum Organizador {
         if let s = catalogo.first(where: { !$0.codigo.isEmpty && norm.contains(normalizar($0.codigo)) }) { return s }
         let del = Set(palabras(seg).filter { !vacias.contains($0) && Int($0) == nil })
         guard !del.isEmpty else { return nil }
+        let tamanos = decimales(seg)
         var mejor: Sistema?
         var puntos = 0.0
         for s in catalogo where s.activo {
             let suyas = Set(palabras(s.nombre + " " + s.modelo).filter { !vacias.contains($0) })
             guard !suyas.isEmpty else { continue }
-            let p = del.reduce(0.0) { acc, w in
+            var p = del.reduce(0.0) { acc, w in
                 if suyas.contains(w) { return acc + 1 }
                 if suyas.contains(where: { $0.count >= 4 && w.count >= 4 && ($0.hasPrefix(String(w.prefix(5))) || w.hasPrefix(String($0.prefix(5)))) }) { return acc + 0.8 }
                 return acc
             } / Double(suyas.count)
+            // Si se dijo un tamaño (1.5, 2.5…), gana el sistema de ese tamaño.
+            if !tamanos.isEmpty, p > 0 { p += tamanos.isDisjoint(with: decimales(s.nombre + " " + s.modelo)) ? -0.1 : 1 }
             if p > puntos { puntos = p; mejor = s }
         }
         return puntos >= 0.25 ? mejor : nil
+    }
+
+    private static func decimales(_ t: String) -> Set<String> {
+        let re = try! NSRegularExpression(pattern: #"\d+[.,]\d+"#)
+        return Set(re.matches(in: t, range: NSRange(t.startIndex..., in: t)).compactMap { Range($0.range, in: t).map { t[$0].replacingOccurrences(of: ",", with: ".") } })
     }
 
     private static func buscarCliente(_ seg: String, _ clientes: [Cliente]) -> Cliente? {
@@ -266,7 +348,7 @@ enum Organizador {
 
     static func compras(_ texto: String, catalogo: [Sistema], clientes: [Cliente], hoy: Date = Date()) -> [LineaBorrador] {
         let f = fecha(del: texto, hoy: hoy)
-        let separado = texto.replacingOccurrences(of: #"\s+y\s+(?=\d|un |una |dos |tres |cuatro |cinco |seis )"#, with: ",", options: .regularExpression)
+        let separado = texto.replacingOccurrences(of: #"(\d),(\d)"#, with: "$1.$2", options: .regularExpression).replacingOccurrences(of: #"\s+y\s+(?=\d|un |una |dos |tres |cuatro |cinco |seis )"#, with: ",", options: .regularExpression)
         let segmentos = separado.components(separatedBy: CharacterSet(charactersIn: ",;\n"))
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { seg in !seg.isEmpty && palabras(seg).contains { !vacias.contains($0) && diasSemana[$0] == nil && $0 != "manana" && $0 != "hoy" } }

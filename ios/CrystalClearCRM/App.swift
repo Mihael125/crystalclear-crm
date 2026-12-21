@@ -55,8 +55,19 @@ struct RaizView: View {
     @State private var fase: Fase = Auth.auth().currentUser != nil ? .cargando : .login
     @State private var cargando = false
     @State private var error: String?
+    @Environment(\.scenePhase) private var escena
 
     var body: some View {
+        #if DEBUG
+        if let i = CommandLine.arguments.firstIndex(of: "-demo"), i + 1 < CommandLine.arguments.count {
+            DemoView(pantalla: CommandLine.arguments[i + 1])
+        } else { contenido }
+        #else
+        contenido
+        #endif
+    }
+
+    private var contenido: some View {
         Group {
             switch fase {
             case .cargando, .login:
@@ -78,6 +89,11 @@ struct RaizView: View {
             }
         }
         .task { if fase == .cargando { await conectar() } }
+        // Al volver a la app, los avisos se ponen al día.
+        .onChange(of: escena) { _, nueva in if nueva == .active { repo.sincronizarAvisos() } }
+        .alert("No se guardó el cambio", isPresented: Binding(get: { repo.problema != nil }, set: { if !$0 { repo.problema = nil } })) {
+            Button("Entendido", role: .cancel) {}
+        } message: { Text(repo.problema ?? "") }
     }
 
     private func conectar() async {
@@ -96,3 +112,31 @@ struct RaizView: View {
         }
     }
 }
+
+#if DEBUG
+/// Abre una pantalla con datos inventados: "-demo hoy", "-demo cliente"…
+struct DemoView: View {
+    let pantalla: String
+    @EnvironmentObject var repo: Repositorio
+    @State private var listo = false
+    var body: some View {
+        Group {
+            if listo {
+                switch pantalla {
+                case "cliente": NavigationStack { ClienteView(clienteId: "1") }
+                case "completa": NavigationStack { ClienteView(clienteId: "1", completa: true) }
+                case "editar": NavigationStack { EditarClienteView(cliente: repo.cliente("1")!) }
+                case "registrar": NavigationStack { RegistrarView(clienteId: "1") }
+                case "rapido": NavigationStack { AgregarRapidoView(textoInicial: "Roberto Salinas 832 555 0187, vive en 12345 Oak Hill Dr Tomball TX 77375, quiere ósmosis") }
+                case "clientes": PrincipalView(alCerrarSesion: {}, pestanaInicial: 1)
+                case "compras": PrincipalView(alCerrarSesion: {}, pestanaInicial: 2)
+                case "lista": PrincipalView(alCerrarSesion: {}, pestanaInicial: 3)
+                case "mas": PrincipalView(alCerrarSesion: {}, pestanaInicial: 4)
+                default: PrincipalView(alCerrarSesion: {})
+                }
+            }
+        }
+        .onAppear { repo.cargarDemo(); listo = true }
+    }
+}
+#endif

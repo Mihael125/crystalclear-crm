@@ -8,8 +8,11 @@ struct ClienteView: View {
     let clienteId: String
     var completa = false
     @State private var registrando = false
-    @State private var fotoElegida: PhotosPickerItem?
+    @State private var editando = false
+    @State private var instalando = false
+    @State private var fotosElegidas: [PhotosPickerItem] = []
     @State private var fotos: [URL] = []
+    @State private var viendo: FotoAbierta?
     @Environment(\.openURL) private var abrir
 
     var body: some View {
@@ -29,12 +32,18 @@ struct ClienteView: View {
                                 Accion(texto: "Ficha completa", icono: "person.text.rectangle.fill", principal: true)
                             }
                             Button { abrirWhatsApp(c) } label: { Accion(texto: "WhatsApp", icono: "message.fill", principal: false) }
+                                .disabled(diezDigitos(c.telefono) == nil).opacity(diezDigitos(c.telefono) == nil ? 0.45 : 1)
                             Button { abrirMapa(c) } label: { Accion(texto: "Mapa", icono: "map.fill", principal: false) }
+                                .disabled(c.direccion.isEmpty && c.ciudad.isEmpty).opacity(c.direccion.isEmpty && c.ciudad.isEmpty ? 0.45 : 1)
                         }
                         .buttonStyle(.plain)
+                        if c.estado == .VENDIDO {
+                            Button { instalando = true } label: { Label("Marcar como instalado", systemImage: "wrench.and.screwdriver.fill") }
+                                .buttonStyle(BotonPrincipal(color: Color(claro: 0x166534, oscuro: 0x1F7A45)))
+                        }
                         Tarjeta {
                             VStack(spacing: 0) {
-                                FilaDato(etiqueta: "Teléfono", valor: c.telefono, icono: "phone")
+                                filaTelefono("Teléfono", c.telefono, "phone")
                                 Divider()
                                 FilaDato(etiqueta: "Origen", valor: c.origen, icono: "arrow.triangle.branch")
                                 Divider()
@@ -62,8 +71,8 @@ struct ClienteView: View {
                         .buttonStyle(.plain)
                     } else {
                         Seccion(titulo: "Contacto", icono: "person.crop.circle") {
-                            FilaDato(etiqueta: "Teléfono", valor: c.telefono, icono: "phone"); Divider()
-                            FilaDato(etiqueta: "Otro teléfono", valor: c.otroTelefono, icono: "phone.badge.plus"); Divider()
+                            filaTelefono("Teléfono", c.telefono, "phone"); Divider()
+                            filaTelefono("Otro teléfono", c.otroTelefono, "phone.badge.plus"); Divider()
                             FilaDato(etiqueta: "Correo", valor: c.correo, icono: "envelope"); Divider()
                             FilaDato(etiqueta: "Dirección", valor: c.direccion, icono: "house"); Divider()
                             FilaDato(etiqueta: "Ciudad", valor: c.ciudad, icono: "building.2")
@@ -83,16 +92,17 @@ struct ClienteView: View {
                         TituloSeccion(texto: "Fotos del proyecto terminado", icono: "camera")
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                             ForEach(fotos, id: \.self) { url in
-                                if let img = UIImage(contentsOfFile: url.path) {
-                                    Image(uiImage: img).resizable().scaledToFill()
-                                        .frame(minWidth: 0, maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                                Button { viendo = FotoAbierta(url: url) } label: {
+                                    Color.neutroFondo.aspectRatio(1, contentMode: .fit)
+                                        .overlay { if let img = UIImage(contentsOfFile: url.path) { Image(uiImage: img).resizable().scaledToFill() } }
                                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
+                                .buttonStyle(.plain).accessibilityLabel("Ver foto")
                             }
-                            PhotosPicker(selection: $fotoElegida, matching: .images) {
-                                VStack(spacing: 6) { Image(systemName: "camera.fill").font(.title3); Text("Agregar foto").font(.caption.weight(.semibold)) }
+                            PhotosPicker(selection: $fotosElegidas, maxSelectionCount: 10, matching: .images) {
+                                VStack(spacing: 6) { Image(systemName: "camera.fill").font(.title3); Text("Agregar").font(.caption.weight(.semibold)) }
                                     .foregroundStyle(Color.marcaTexto)
-                                    .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity).aspectRatio(1, contentMode: .fit)
                                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [6])).foregroundStyle(Color.textoSecundario.opacity(0.5)))
                             }
                         }
@@ -107,7 +117,7 @@ struct ClienteView: View {
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: l.resultado.icono).foregroundStyle(Color.marcaTexto).frame(width: 22)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(l.resultado.etiqueta) · \(Fechas.diaCorto(l.fecha))").font(.subheadline.weight(.semibold))
+                                Text(([l.resultado.etiqueta, Fechas.diaCorto(l.fecha)] + (l.hechaPor.isEmpty ? [] : [l.hechaPor])).joined(separator: " · ")).font(.subheadline.weight(.semibold))
                                 if !l.nota.isEmpty { Text(l.nota).font(.footnote).foregroundStyle(Color.textoSecundario) }
                             }
                         }
@@ -118,6 +128,10 @@ struct ClienteView: View {
             .background(Color.fondoApp.ignoresSafeArea())
             .navigationTitle(completa ? "Ficha completa" : "Cliente")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .primaryAction) { Button("Editar") { editando = true } } }
+            .sheet(isPresented: $editando) { NavigationStack { EditarClienteView(cliente: c) } }
+            .sheet(isPresented: $instalando) { NavigationStack { InstaladoView(cliente: c) }.presentationDetents([.medium, .large]) }
+            .sheet(item: $viendo) { f in FotoView(url: f.url) { fotos = Fotos.deProyecto(clienteId) } }
             .safeAreaInset(edge: .bottom) {
                 if !completa {
                     Button { registrando = true } label: { Label("Registrar llamada", systemImage: "checklist") }
@@ -126,15 +140,17 @@ struct ClienteView: View {
             }
             .sheet(isPresented: $registrando) { NavigationStack { RegistrarView(clienteId: clienteId) } }
             .onAppear { fotos = Fotos.deProyecto(clienteId) }
-            .onChange(of: fotoElegida) { _, item in
-                guard let item else { return }
+            .onChange(of: fotosElegidas) { _, items in
+                guard !items.isEmpty else { return }
+                fotosElegidas = []
                 Task {
-                    if let datos = try? await item.loadTransferable(type: Data.self) {
-                        let nombre = "\(Int(Date().timeIntervalSince1970))"
-                        _ = Fotos.guardar(datos, carpeta: "fotos/\(clienteId)", nombre: nombre)
-                        fotos = Fotos.deProyecto(clienteId)
+                    let base = Int(Date().timeIntervalSince1970)
+                    for (i, item) in items.enumerated() {
+                        if let datos = try? await item.loadTransferable(type: Data.self) {
+                            _ = Fotos.guardar(datos, carpeta: "fotos/\(clienteId)", nombre: "\(base)-\(String(format: "%02d", i))")
+                        }
                     }
-                    fotoElegida = nil
+                    fotos = Fotos.deProyecto(clienteId)
                 }
             }
         } else {
@@ -142,13 +158,23 @@ struct ClienteView: View {
         }
     }
 
+    private func diezDigitos(_ t: String) -> String? {
+        let d = String(t.filter(\.isNumber).suffix(10))
+        return d.count == 10 ? d : nil
+    }
+    /// En el iPhone, tocar el número lo marca.
+    @ViewBuilder private func filaTelefono(_ etiqueta: String, _ numero: String, _ icono: String) -> some View {
+        if let d = diezDigitos(numero), let url = URL(string: "tel:+1\(d)") {
+            Button { abrir(url) } label: { FilaDato(etiqueta: etiqueta, valor: numero, icono: icono, colorValor: .marcaTexto).contentShape(Rectangle()) }
+                .buttonStyle(.plain).accessibilityHint("Llama a este número")
+        } else { FilaDato(etiqueta: etiqueta, valor: numero, icono: icono) }
+    }
     private func abrirWhatsApp(_ c: Cliente) {
-        let numero = "1" + String(c.telefono.filter(\.isNumber).suffix(10))
-        if let url = URL(string: "https://wa.me/\(numero)") { abrir(url) }
+        if let d = diezDigitos(c.telefono), let url = URL(string: "https://wa.me/1\(d)") { abrir(url) }
     }
     private func abrirMapa(_ c: Cliente) {
         let q = [c.direccion, c.ciudad].filter { !$0.isEmpty }.joined(separator: ", ")
-        if let url = URL(string: "http://maps.apple.com/?q=\(q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") { abrir(url) }
+        if let url = URL(string: "https://maps.apple.com/?q=\(q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") { abrir(url) }
     }
 }
 
@@ -184,6 +210,8 @@ struct RegistrarView: View {
     @State private var conQuien: ConQuienConsulta = .PAREJA
     @State private var manual: Date?
     @State private var nota = ""
+    @State private var comprando = false
+    @State private var abrirCompra = false
 
     var body: some View {
         let sugerencia = resultado.flatMap { Seguimiento.sugerir($0, ahora: ahora, conQuien: conQuien) }
@@ -231,7 +259,7 @@ struct RegistrarView: View {
                         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.marca, lineWidth: 2))
                     } else {
                         Tarjeta(fondo: resultado == .VENDIDO ? .bienFondo : .alertaFondo, borde: .clear) {
-                            Label(resultado == .VENDIDO ? "Sin próxima llamada. Recuerda agregar el sistema en Compras." : "Sin próxima llamada. El cliente pasa a Perdido y deja de salir en Hoy.",
+                            Label(resultado == .VENDIDO ? "¡Felicidades! Al guardar puedes agregar de una vez el sistema a Compras." : "Sin próxima llamada. El cliente pasa a Perdido y deja de salir en Hoy.",
                                   systemImage: resultado == .VENDIDO ? "checkmark.seal.fill" : "nosign")
                                 .font(.subheadline).foregroundStyle(resultado == .VENDIDO ? Color.bienTexto : Color.alertaTexto).padding(14)
                         }
@@ -248,14 +276,22 @@ struct RegistrarView: View {
             .padding(16)
         }
         .background(Color.fondoApp.ignoresSafeArea())
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Registrar llamada").navigationBarTitleDisplayMode(.inline)
+        .alert("¡Vendido!", isPresented: $comprando) {
+            Button("Agregar compra") { abrirCompra = true }
+            Button("Después", role: .cancel) { cerrar() }
+        } message: { Text("¿Agregas ahora lo que hay que comprar para este cliente?") }
+        .sheet(isPresented: $abrirCompra, onDismiss: { cerrar() }) {
+            NavigationStack { EditarCompraView(compra: Compra(id: UUID().uuidString, sistemaId: "", cantidad: 1, clienteId: clienteId,
+                fechaLimite: Fechas.calendario.date(byAdding: .day, value: 7, to: Fechas.inicioDelDia(Date()))!, estado: .POR_APROBAR), nueva: true) }
+        }
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { cerrar() } } }
         .safeAreaInset(edge: .bottom) {
             Button {
-                guard let r = resultado, let c = repo.cliente(clienteId) else { return }
+                guard let r = resultado else { return }
                 repo.registrarLlamada(clienteId, r, proxima: proxima, nota: nota)
-                if let proxima { Avisos.programarLlamada(clienteId: clienteId, nombre: c.nombre, llamada: proxima) }
-                cerrar()
+                if r == .VENDIDO { comprando = true } else { cerrar() }
             } label: { Label("Guardar", systemImage: "checkmark") }
             .buttonStyle(BotonPrincipal(color: resultado == nil ? .gray : .marca))
             .disabled(resultado == nil)
@@ -269,43 +305,67 @@ struct RegistrarView: View {
 struct AgregarRapidoView: View {
     @EnvironmentObject var repo: Repositorio
     @Environment(\.dismiss) private var cerrar
-    @State private var texto = ""
+    @State private var texto: String
     @State private var borrador: Cliente?
+    @State private var agendar = true
+    @State private var fecha = Date()
+
+    init(textoInicial: String = "") { _texto = State(initialValue: textoInicial) }
 
     var body: some View {
         Group {
             if borrador == nil {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Escribe o dicta todo lo que sepas").font(.title2.bold())
-                    Text("Como te salga, en el orden que sea. La app lo acomoda en la ficha.").foregroundStyle(Color.textoSecundario)
-                    TextField("Ej.: Roberto Salinas 832 555 0187, vive en Cypress, lo refirió Ana…", text: $texto, axis: .vertical)
-                        .lineLimit(6...12).padding(14)
-                        .background(Color.superficie, in: RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.borde))
-                    BotonDictar { texto = unirDictado(texto, $0) }
-                    Spacer()
-                    Button { borrador = Organizador.cliente(texto) } label: { Label("Organizar", systemImage: "sparkles") }
-                        .buttonStyle(BotonPrincipal()).disabled(texto.trimmingCharacters(in: .whitespaces).isEmpty)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Escribe o dicta todo lo que sepas").font(.title2.bold())
+                        Text("Como te salga, en el orden que sea. La app lo acomoda en la ficha.").foregroundStyle(Color.textoSecundario)
+                        TextField("Ej.: Roberto Salinas 832 555 0187, vive en Cypress, lo refirió Ana, llamarle el martes a las 3…", text: $texto, axis: .vertical)
+                            .lineLimit(6...12).padding(14)
+                            .background(Color.superficie, in: RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.borde))
+                        BotonDictar { texto = unirDictado(texto, $0) }
+                    }
+                    .padding(16)
                 }
-                .padding(16)
+                .scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge: .bottom) {
+                    Button(action: organizar) { Label("Organizar", systemImage: "sparkles") }
+                        .buttonStyle(BotonPrincipal(color: vacio ? .gray : .marca)).disabled(vacio).padding(16).background(.bar)
+                }
             } else {
                 Form {
+                    if let b = borrador, let otro = repo.duplicado(de: b) {
+                        Section {
+                            Label("Ese teléfono ya es de \(otro.nombre) (\(otro.estado.etiqueta)). Revisa antes de guardarlo dos veces.", systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline).foregroundStyle(Color.alertaTexto)
+                        }
+                        .listRowBackground(Color.alertaFondo)
+                    }
                     Section("Revisa y guarda") {
-                        TextField("Nombre", text: campo(\.nombre))
-                        TextField("Teléfono", text: campo(\.telefono)).keyboardType(.phonePad)
-                        TextField("Correo", text: campo(\.correo)).keyboardType(.emailAddress).textInputAutocapitalization(.never)
-                        TextField("Dirección", text: campo(\.direccion))
-                        TextField("Ciudad", text: campo(\.ciudad))
-                        TextField("Origen", text: campo(\.origen))
-                        TextField("Referido por", text: campo(\.referidoPor))
-                        TextField("Sistema de interés", text: campo(\.sistemaInteres))
+                        CampoTexto("Nombre", campo(\.nombre))
+                        CampoTexto("Teléfono", campo(\.telefono)).keyboardType(.phonePad)
+                        CampoTexto("Correo", campo(\.correo)).keyboardType(.emailAddress).textInputAutocapitalization(.never)
+                        CampoTexto("Dirección", campo(\.direccion))
+                        CampoTexto("Ciudad", campo(\.ciudad))
+                        CampoTexto("Origen", campo(\.origen))
+                        CampoTexto("Referido por", campo(\.referidoPor))
+                        CampoTexto("Sistema", campo(\.sistemaInteres))
+                    }
+                    Section("Primera llamada") {
+                        Toggle("Agendar y avisarme", isOn: $agendar)
+                        if agendar { DatePicker("Cuándo", selection: $fecha) }
                     }
                     Section("Notas") { TextField("Notas", text: campo(\.notas), axis: .vertical).lineLimit(3...8) }
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .safeAreaInset(edge: .bottom) {
                     HStack {
                         Button("Volver") { borrador = nil }.buttonStyle(.bordered).controlSize(.large)
-                        Button { if let b = borrador { repo.agregarCliente(b); cerrar() } } label: { Text("Guardar cliente") }
-                            .buttonStyle(BotonPrincipal()).disabled(borrador?.nombre.isEmpty ?? true)
+                        Button {
+                            guard var b = borrador else { return }
+                            b.proximaLlamada = agendar ? fecha : nil
+                            repo.agregarCliente(b); cerrar()
+                        } label: { Text("Guardar cliente") }
+                        .buttonStyle(BotonPrincipal(color: sinNombre ? .gray : .marca)).disabled(sinNombre)
                     }
                     .padding(16).background(.bar)
                 }
@@ -316,7 +376,154 @@ struct AgregarRapidoView: View {
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { cerrar() } } }
     }
 
+    private var vacio: Bool { texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var sinNombre: Bool { borrador?.nombre.trimmingCharacters(in: .whitespaces).isEmpty ?? true }
+
+    private func organizar() {
+        borrador = Organizador.cliente(texto)
+        agendar = true
+        fecha = Organizador.fechaLlamada(texto) ?? Seguimiento.a(Seguimiento.sumarDiasHabiles(Date(), 1), hora: 10)
+    }
     private func campo(_ k: WritableKeyPath<Cliente, String>) -> Binding<String> {
         Binding(get: { borrador?[keyPath: k] ?? "" }, set: { borrador?[keyPath: k] = $0 })
+    }
+}
+
+/// Campo con su nombre siempre visible, aunque ya esté lleno.
+struct CampoTexto: View {
+    let etiqueta: String
+    @Binding var texto: String
+    init(_ etiqueta: String, _ texto: Binding<String>) { self.etiqueta = etiqueta; _texto = texto }
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(etiqueta).foregroundStyle(Color.textoSecundario).frame(width: 104, alignment: .leading)
+            TextField("—", text: $texto).accessibilityLabel(etiqueta)
+        }
+    }
+}
+
+// MARK: - Editar cliente
+
+struct EditarClienteView: View {
+    @EnvironmentObject var repo: Repositorio
+    @Environment(\.dismiss) private var cerrar
+    @State var cliente: Cliente
+    @State private var confirmar = false
+
+    var body: some View {
+        let nombres = Array(Set(repo.miembros.filter(\.activo).map(\.nombre) + [cliente.asignadoA])).filter { !$0.isEmpty }.sorted()
+        Form {
+            Section("Contacto") {
+                CampoTexto("Nombre", $cliente.nombre)
+                CampoTexto("Teléfono", $cliente.telefono).keyboardType(.phonePad)
+                CampoTexto("Otro teléfono", $cliente.otroTelefono).keyboardType(.phonePad)
+                CampoTexto("Correo", $cliente.correo).keyboardType(.emailAddress).textInputAutocapitalization(.never)
+                CampoTexto("Dirección", $cliente.direccion)
+                CampoTexto("Ciudad", $cliente.ciudad)
+            }
+            Section("Venta") {
+                Picker("Estado", selection: $cliente.estado) { ForEach(EstadoCliente.allCases) { Text($0.etiqueta).tag($0) } }
+                Picker("Asignado a", selection: $cliente.asignadoA) {
+                    Text("Nadie").tag("")
+                    ForEach(nombres, id: \.self) { Text($0).tag($0) }
+                }
+                CampoTexto("Sistema", $cliente.sistemaInteres)
+                CampoTexto("Cotización", $cliente.cotizacion)
+                CampoTexto("Origen", $cliente.origen)
+                CampoTexto("Referido por", $cliente.referidoPor)
+            }
+            if cliente.estado != .PERDIDO && cliente.estado != .INSTALADO {
+                Section("Próxima llamada") {
+                    Toggle("Agendada", isOn: Binding(get: { cliente.proximaLlamada != nil }, set: {
+                        cliente.proximaLlamada = $0 ? Seguimiento.a(Seguimiento.sumarDiasHabiles(Date(), 1), hora: 10) : nil
+                    }))
+                    if let p = cliente.proximaLlamada {
+                        DatePicker("Cuándo", selection: Binding(get: { p }, set: { cliente.proximaLlamada = $0 }))
+                    }
+                }
+            }
+            if cliente.estado == .INSTALADO {
+                Section("Instalación") {
+                    CampoTexto("Instalado", $cliente.sistemaInstalado)
+                    DatePicker("Fecha", selection: Binding(get: { cliente.fechaInstalacion ?? Date() }, set: { cliente.fechaInstalacion = $0 }), displayedComponents: .date)
+                }
+            }
+            Section("Notas") { TextField("Notas", text: $cliente.notas, axis: .vertical).lineLimit(3...10) }
+            if repo.esDueno {
+                Section { Button("Eliminar cliente", role: .destructive) { confirmar = true } }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Editar cliente").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { cerrar() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Guardar") {
+                    if cliente.estado == .PERDIDO || cliente.estado == .INSTALADO { cliente.proximaLlamada = nil }
+                    if cliente.estado == .INSTALADO && cliente.fechaInstalacion == nil { cliente.fechaInstalacion = Date() }
+                    repo.guardar(cliente); cerrar()
+                }
+                .disabled(cliente.nombre.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .confirmationDialog("¿Eliminar a \(cliente.nombre)?", isPresented: $confirmar, titleVisibility: .visible) {
+            Button("Eliminar para todo el equipo", role: .destructive) { repo.eliminarCliente(cliente.id); cerrar() }
+        } message: { Text("Se borra su ficha y su historial de llamadas. No se puede deshacer. Si solo dejó de interesarle, mejor ponlo en Perdido.") }
+    }
+}
+
+// MARK: - Marcar instalado
+
+struct InstaladoView: View {
+    @EnvironmentObject var repo: Repositorio
+    @Environment(\.dismiss) private var cerrar
+    let cliente: Cliente
+    @State private var sistema = ""
+    @State private var fecha = Date()
+    var body: some View {
+        Form {
+            Section(cliente.nombre) {
+                CampoTexto("Sistema", $sistema)
+                DatePicker("Fecha", selection: $fecha, displayedComponents: .date)
+            }
+        }
+        .navigationTitle("Instalado").navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            guard sistema.isEmpty else { return }
+            let comprados = repo.compras.filter { $0.clienteId == cliente.id }.compactMap { repo.sistema($0.sistemaId) }
+                .filter { $0.categoria == "Sistemas" }.map(\.nombre)
+            sistema = comprados.isEmpty ? cliente.sistemaInteres : comprados.joined(separator: " + ")
+        }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { cerrar() } }
+            ToolbarItem(placement: .confirmationAction) { Button("Guardar") { repo.marcarInstalado(cliente.id, sistema: sistema, fecha: fecha); cerrar() } }
+        }
+    }
+}
+
+// MARK: - Foto en grande
+
+struct FotoAbierta: Identifiable { let url: URL; var id: String { url.path } }
+
+struct FotoView: View {
+    @Environment(\.dismiss) private var cerrar
+    let url: URL
+    let alBorrar: () -> Void
+    @State private var confirmar = false
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if let img = UIImage(contentsOfFile: url.path) { Image(uiImage: img).resizable().scaledToFit() }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { cerrar() } }
+                ToolbarItem(placement: .primaryAction) { ShareLink(item: url) }
+                ToolbarItem(placement: .destructiveAction) { Button(role: .destructive) { confirmar = true } label: { Image(systemName: "trash") }.accessibilityLabel("Borrar foto") }
+            }
+            .confirmationDialog("¿Borrar esta foto?", isPresented: $confirmar, titleVisibility: .visible) {
+                Button("Borrar", role: .destructive) { try? FileManager.default.removeItem(at: url); alBorrar(); cerrar() }
+            }
+        }
     }
 }

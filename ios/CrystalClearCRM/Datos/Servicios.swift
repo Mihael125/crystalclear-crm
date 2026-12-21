@@ -43,18 +43,47 @@ enum Avisos {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    static func programarLlamada(clienteId: String, nombre: String, llamada: Date) {
-        let aviso = llamada.addingTimeInterval(TimeInterval(-60 * SugerenciaLlamada.minutosAvisoAntes))
-        guard aviso > Date() else { return }
-        let contenido = UNMutableNotificationContent()
-        contenido.title = "Toca llamar a \(nombre)"
-        contenido.body = "En 15 minutos. Toca para abrir su ficha."
-        contenido.sound = .default
-        contenido.userInfo = ["clienteId": clienteId]
-        let cuando = Fechas.calendario.dateComponents([.year, .month, .day, .hour, .minute], from: aviso)
-        let disparador = UNCalendarNotificationTrigger(dateMatching: cuando, repeats: false)
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "llamada-\(clienteId)", content: contenido, trigger: disparador))
+    /// Deja programado en este teléfono exactamente lo que dicen los datos del equipo:
+    /// si alguien movió, registró o cerró una llamada desde otro teléfono, el aviso viejo se quita.
+    static func sincronizar(clientes: [Cliente], compras: [Compra], sistemas: [Sistema], yo: Miembro, miembros: [Miembro], ahora: Date = Date()) {
+        struct Pendiente { let id: String; let fecha: Date; let titulo: String; let cuerpo: String; let clienteId: String? }
+        var lista: [Pendiente] = []
+        let otros = Set(miembros.filter { $0.activo && $0.id != yo.id }.map(\.nombre)).subtracting([yo.nombre])
+        for c in clientes where c.estado != .PERDIDO && c.estado != .INSTALADO && !otros.contains(c.asignadoA) {
+            guard let llamada = c.proximaLlamada, llamada > ahora else { continue }
+            let antes = llamada.addingTimeInterval(TimeInterval(-60 * SugerenciaLlamada.minutosAvisoAntes))
+            lista.append(Pendiente(id: "llamada-\(c.id)", fecha: antes > ahora ? antes : llamada, titulo: "Toca llamar a \(c.nombre)",
+                                   cuerpo: antes > ahora ? "En 15 minutos. Toca para abrir su ficha." : "Es ahora. Toca para abrir su ficha.", clienteId: c.id))
+        }
+        if yo.rol == .DUENO {
+            // Un día antes de que venza una compra, a las 9.
+            let porDia = Dictionary(grouping: compras.filter { $0.estado == .APROBADA || $0.estado == .POR_APROBAR }) { Fechas.textoDia($0.fechaLimite) }
+            for (dia, k) in porDia {
+                let aviso = Seguimiento.a(Fechas.calendario.date(byAdding: .day, value: -1, to: k[0].fechaLimite)!, hora: 9)
+                guard aviso > ahora else { continue }
+                let nombres = k.prefix(3).map { x in "\(x.cantidad) × \(sistemas.first { $0.id == x.sistemaId }?.nombre ?? "sistema")" }.joined(separator: ", ")
+                lista.append(Pendiente(id: "compra-\(dia)", fecha: aviso, titulo: k.count == 1 ? "Mañana vence una compra" : "Mañana vencen \(k.count) compras", cuerpo: nombres, clienteId: nil))
+            }
+        }
+        // iOS guarda máximo 64 avisos: van los más próximos.
+        let proximos = Array(lista.sorted { $0.fecha < $1.fecha }.prefix(60))
+        let centro = UNUserNotificationCenter.current()
+        centro.getPendingNotificationRequests { viejos in
+            let vigentes = Set(proximos.map(\.id))
+            centro.removePendingNotificationRequests(withIdentifiers: viejos.map(\.identifier).filter { !vigentes.contains($0) })
+            for p in proximos {
+                let contenido = UNMutableNotificationContent()
+                contenido.title = p.titulo
+                contenido.body = p.cuerpo
+                contenido.sound = .default
+                if let id = p.clienteId { contenido.userInfo = ["clienteId": id] }
+                let cuando = Fechas.calendario.dateComponents([.year, .month, .day, .hour, .minute, .second], from: p.fecha)
+                centro.add(UNNotificationRequest(identifier: p.id, content: contenido, trigger: UNCalendarNotificationTrigger(dateMatching: cuando, repeats: false)))
+            }
+        }
     }
+
+    static func quitarTodos() { UNUserNotificationCenter.current().removeAllPendingNotificationRequests() }
 }
 
 // MARK: - Dictado por voz (reconocimiento de Apple, en español de EE. UU.)
@@ -63,6 +92,7 @@ enum Avisos {
 final class Dictado: ObservableObject {
     @Published var escuchando = false
     @Published var parcial = ""
+    @Published var problema: String?
     private let reconocedor = SFSpeechRecognizer(locale: Locale(identifier: "es-US"))
     private let motor = AVAudioEngine()
     private var pedido: SFSpeechAudioBufferRecognitionRequest?
@@ -75,17 +105,21 @@ final class Dictado: ObservableObject {
 
     private func empezar(_ alTerminar: @escaping (String) -> Void) {
         self.alTerminar = alTerminar
+        problema = nil
         SFSpeechRecognizer.requestAuthorization { estado in
             Task { @MainActor in
-                guard estado == .authorized else { return }
+                guard estado == .authorized else { self.problema = Self.sinPermiso; return }
                 AVAudioApplication.requestRecordPermission { ok in
-                    Task { @MainActor in if ok { self.grabar() } }
+                    Task { @MainActor in if ok { self.grabar() } else { self.problema = Self.sinPermiso } }
                 }
             }
         }
     }
 
+    private static let sinPermiso = "Falta el permiso. Actívalo en Ajustes → CrystalClear → Micrófono y Reconocimiento de voz."
+
     private func grabar() {
+        guard reconocedor?.isAvailable == true else { problema = "El dictado no está disponible ahora. Revisa tu internet."; return }
         do {
             let sesion = AVAudioSession.sharedInstance()
             try sesion.setCategory(.record, mode: .measurement, options: .duckOthers)
@@ -109,7 +143,8 @@ final class Dictado: ObservableObject {
                 }
             }
         } catch {
-            detener()
+            motor.inputNode.removeTap(onBus: 0)
+            problema = "No se pudo usar el micrófono. Inténtalo otra vez."
         }
     }
 

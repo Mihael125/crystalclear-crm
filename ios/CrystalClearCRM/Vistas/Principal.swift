@@ -4,8 +4,13 @@ import SwiftUI
 struct PrincipalView: View {
     let alCerrarSesion: () -> Void
     @EnvironmentObject var nav: Navegacion
-    @State private var pestana = 0
+    @State private var pestana: Int
     @State private var clienteDesdeAviso: String?
+
+    init(alCerrarSesion: @escaping () -> Void, pestanaInicial: Int = 0) {
+        self.alCerrarSesion = alCerrarSesion
+        _pestana = State(initialValue: pestanaInicial)
+    }
 
     var body: some View {
         TabView(selection: $pestana) {
@@ -22,7 +27,10 @@ struct PrincipalView: View {
         }
         .onReceive(nav.$abrirCliente) { id in if let id { clienteDesdeAviso = id; nav.abrirCliente = nil } }
         .sheet(item: Binding(get: { clienteDesdeAviso.map { IdTexto(id: $0) } }, set: { clienteDesdeAviso = $0?.id })) { x in
-            NavigationStack { ClienteView(clienteId: x.id) }
+            NavigationStack {
+                ClienteView(clienteId: x.id)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { clienteDesdeAviso = nil } } }
+            }
         }
     }
 }
@@ -36,15 +44,29 @@ struct HoyView: View {
     let alVerLista: () -> Void
     @State private var registrando: String?
     @State private var agregando = false
+    @State private var instalando: Cliente?
+    @AppStorage("soloMias") private var soloMias = false
+    @Environment(\.scenePhase) private var escena   // al volver a la app se recalcula qué es "hoy"
 
     var body: some View {
+        let _ = escena
         let ahora = Date()
-        let atrasadas = repo.atrasadas(ahora)
-        let deHoy = repo.llamadasDeHoy(ahora)
+        let yo = repo.usuarioActual.nombre
+        let hayEquipo = repo.miembros.filter(\.activo).count > 1
+        let mios: (Cliente) -> Bool = { !hayEquipo || !soloMias || $0.asignadoA == yo || $0.asignadoA.isEmpty }
+        let atrasadas = repo.atrasadas(ahora).filter(mios)
+        let deHoy = repo.llamadasDeHoy(ahora).filter(mios)
+        let sinAgendar = repo.sinAgendar().filter(mios)
+        let proximas = repo.proximas(ahora).filter(mios)
+        let porInstalar = repo.porInstalar().filter(mios)
         let porVencer = repo.comprasPorVencer().count
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Encabezado(nombre: repo.usuarioActual.nombre)
+                Encabezado(nombre: yo)
+                if hayEquipo {
+                    Picker("Ver", selection: $soloMias) { Text("Todo el equipo").tag(false); Text("Solo las mías").tag(true) }
+                        .pickerStyle(.segmented)
+                }
                 HStack(spacing: 10) {
                     Resumen(numero: deHoy.count, texto: "llamadas hoy", icono: "phone.fill", fondo: .marcaSuave, color: .marcaSuaveTexto)
                     Resumen(numero: atrasadas.count, texto: "atrasadas", icono: "clock.badge.exclamationmark.fill",
@@ -55,7 +77,7 @@ struct HoyView: View {
                     TituloSeccion(texto: "Atrasadas", icono: "exclamationmark.circle.fill", color: .alertaTexto)
                     ForEach(atrasadas) { c in
                         let dias = Fechas.dias(desde: c.proximaLlamada!, hasta: ahora)
-                        TarjetaLlamada(cliente: c, detalle: "\(dias == 1 ? "Ayer" : "Hace \(dias) días") · \(c.ciudad.split(separator: ",").first.map(String.init) ?? "")",
+                        TarjetaLlamada(cliente: c, detalle: ([dias == 1 ? "Ayer" : "Hace \(dias) días"] + c.ciudad.split(separator: ",").prefix(1).map(String.init)).joined(separator: " · "),
                                        hora: nil, atrasada: true) { registrando = c.id }
                     }
                 }
@@ -64,13 +86,25 @@ struct HoyView: View {
                 ForEach(deHoy) { c in
                     TarjetaLlamada(cliente: c, detalle: nil, hora: Fechas.hora(c.proximaLlamada!), atrasada: false) { registrando = c.id }
                 }
+                if !sinAgendar.isEmpty {
+                    TituloSeccion(texto: "Sin llamada agendada · \(sinAgendar.count)", icono: "calendar.badge.exclamationmark")
+                    ForEach(sinAgendar) { c in
+                        TarjetaLlamada(cliente: c, detalle: nil, hora: nil, atrasada: false) { registrando = c.id }
+                    }
+                }
+                if !porInstalar.isEmpty {
+                    TituloSeccion(texto: "Vendidos por instalar · \(porInstalar.count)", icono: "wrench.and.screwdriver.fill")
+                    ForEach(porInstalar) { c in
+                        TarjetaLlamada(cliente: c, detalle: nil, hora: nil, atrasada: false, icono: "wrench.and.screwdriver.fill", accion: "Marcar instalado") { instalando = c }
+                    }
+                }
                 if porVencer > 0 {
                     Button(action: alVerLista) {
                         Tarjeta(fondo: .marcaSuave, borde: .marcaSuave) {
                             HStack {
                                 Image(systemName: "cart.fill")
                                 VStack(alignment: .leading) {
-                                    Text("\(porVencer) compras vencen esta semana").fontWeight(.semibold)
+                                    Text(porVencer == 1 ? "1 compra vence esta semana" : "\(porVencer) compras vencen esta semana").fontWeight(.semibold)
                                     Text("Ver la lista de compra").font(.footnote)
                                 }
                                 Spacer()
@@ -80,6 +114,12 @@ struct HoyView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                }
+                if !proximas.isEmpty {
+                    TituloSeccion(texto: "Próximos 7 días", icono: "calendar")
+                    ForEach(proximas) { c in
+                        TarjetaLlamada(cliente: c, detalle: nil, hora: Fechas.diaYHora(c.proximaLlamada!), atrasada: false) { registrando = c.id }
+                    }
                 }
             }
             .padding(16).padding(.bottom, 80)
@@ -92,6 +132,7 @@ struct HoyView: View {
             NavigationStack { RegistrarView(clienteId: x.id) }
         }
         .sheet(isPresented: $agregando) { NavigationStack { AgregarRapidoView() } }
+        .sheet(item: $instalando) { c in NavigationStack { InstaladoView(cliente: c) }.presentationDetents([.medium, .large]) }
     }
 }
 
@@ -154,6 +195,8 @@ struct TarjetaLlamada: View {
     let detalle: String?
     let hora: String?
     let atrasada: Bool
+    var icono = "checklist"
+    var accion = "Registrar llamada"
     let alRegistrar: () -> Void
     var body: some View {
         NavigationLink(value: cliente.id) {
@@ -168,11 +211,11 @@ struct TarjetaLlamada: View {
                     }
                     Spacer()
                     Button(action: alRegistrar) {
-                        Image(systemName: "checklist").font(.headline).foregroundStyle(.white)
+                        Image(systemName: icono).font(.headline).foregroundStyle(.white)
                             .frame(width: 48, height: 48).background(atrasada ? Color.alertaBoton : Color.marca, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Registrar llamada de \(cliente.nombre)")
+                    .accessibilityLabel("\(accion): \(cliente.nombre)")
                 }
                 .padding(12)
             }
@@ -193,14 +236,20 @@ struct ClientesView: View {
         let digitos = busqueda.filter(\.isNumber)
         let lista = repo.clientes
             .filter { filtro == nil || $0.estado == filtro }
-            .filter { busqueda.isEmpty || $0.nombre.localizedCaseInsensitiveContains(busqueda) || (!digitos.isEmpty && $0.telefono.filter(\.isNumber).contains(digitos)) }
-            .sorted { $0.nombre < $1.nombre }
+            .filter { c in
+                if busqueda.trimmingCharacters(in: .whitespaces).isEmpty { return true }
+                if digitos.count >= 3, (c.telefono + " " + c.otroTelefono).filter(\.isNumber).contains(digitos) { return true }
+                // Cada palabra debe aparecer en algún dato, sin importar acentos.
+                let todo = Organizador.normalizar([c.nombre, c.ciudad, c.direccion, c.correo, c.sistemaInteres, c.referidoPor, c.notas].joined(separator: " "))
+                return Organizador.palabras(busqueda).allSatisfy(todo.contains)
+            }
+            .sorted { $0.nombre.localizedCompare($1.nombre) == .orderedAscending }
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         Chip(texto: "Todos", seleccionado: filtro == nil) { filtro = nil }
-                        ForEach(EstadoCliente.allCases) { e in Chip(texto: e.etiqueta, seleccionado: filtro == e) { filtro = filtro == e ? nil : e } }
+                        ForEach(EstadoCliente.allCases) { e in Chip(texto: "\(e.etiqueta) · \(repo.clientes.filter { $0.estado == e }.count)", seleccionado: filtro == e) { filtro = filtro == e ? nil : e } }
                     }
                 }
                 if lista.isEmpty { EstadoVacio(icono: "person.crop.circle.badge.questionmark", texto: "No hay clientes que coincidan.") }
@@ -227,7 +276,7 @@ struct ClientesView: View {
         }
         .background(Color.fondoApp.ignoresSafeArea())
         .navigationTitle("Clientes")
-        .searchable(text: $busqueda, prompt: "Buscar por nombre o teléfono")
+        .searchable(text: $busqueda, prompt: "Nombre, teléfono, ciudad o notas")
         .navigationDestination(for: String.self) { ClienteView(clienteId: $0) }
         .overlay(alignment: .bottomTrailing) { BotonAgregar { agregando = true } }
         .sheet(isPresented: $agregando) { NavigationStack { AgregarRapidoView() } }

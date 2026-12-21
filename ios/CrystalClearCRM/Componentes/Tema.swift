@@ -174,6 +174,7 @@ struct BotonDictar: View {
             if dictado.escuchando && !dictado.parcial.isEmpty {
                 Text(dictado.parcial).font(.footnote).foregroundStyle(Color.textoSecundario)
             }
+            if let p = dictado.problema { Label(p, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Color.alertaTexto) }
             Button { dictado.alternar(alTexto) } label: {
                 Label(dictado.escuchando ? "Listo, terminar" : "Dictar", systemImage: dictado.escuchando ? "stop.circle.fill" : "mic.fill")
                     .font(.body.weight(.semibold))
@@ -182,6 +183,7 @@ struct BotonDictar: View {
             .buttonStyle(.bordered)
             .tint(dictado.escuchando ? .red : .marca)
         }
+        .onDisappear { dictado.detener() }
     }
 }
 

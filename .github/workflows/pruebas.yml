@@ -1,0 +1,45 @@
+# Prueba la lógica y abre la app en un iPhone simulado, con datos inventados.
+name: Probar app iPhone
+on:
+  push:
+    branches: [mejoras]
+  workflow_dispatch:
+jobs:
+  probar:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pruebas de la lógica
+        working-directory: ios
+        run: |
+          swiftc CrystalClearCRM/Datos/Fechas.swift CrystalClearCRM/Datos/Modelos.swift CrystalClearCRM/Datos/Logica.swift Pruebas/main.swift -o /tmp/pruebas
+          /tmp/pruebas || echo "PRUEBAS_FALLARON=1" >> $GITHUB_ENV
+      - name: Compilar para simulador
+        working-directory: ios
+        run: |
+          brew install xcodegen >/dev/null && xcodegen generate
+          RCID=$(/usr/libexec/PlistBuddy -c 'Print :REVERSED_CLIENT_ID' GoogleService-Info.plist)
+          xcodebuild -project CrystalClearCRM.xcodeproj -scheme CrystalClearCRM -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY=- REVERSED_CLIENT_ID="$RCID" build > xcodebuild.log 2>&1 || true
+          grep -E "error:|BUILD" xcodebuild.log | sort -u | head -40
+          test -f "build/Build/Products/Debug-iphonesimulator/CrystalClear CRM.app/GoogleService-Info.plist"
+      - name: Abrir en el iPhone simulado
+        working-directory: ios
+        run: |
+          ID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-7] ?(Pro)? \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b >/dev/null
+          APP="build/Build/Products/Debug-iphonesimulator/CrystalClear CRM.app"
+          xcrun simctl install $ID "$APP"
+          foto() { xcrun simctl io $ID screenshot /tmp/$1.png >/dev/null 2>&1; sips -Z 1000 -s format jpeg -s formatOptions 55 /tmp/$1.png --out /tmp/$1.jpg >/dev/null; echo "FOTO:$1:$(base64 -i /tmp/$1.jpg | tr -d '\n')"; }
+          viva() { xcrun simctl spawn $ID launchctl list | grep -q com.crystalclear.crm && echo "VIVA:$1" || { echo "SE_CERRO:$1"; echo "SE_CERRO=1" >> $GITHUB_ENV; }; }
+          xcrun simctl launch $ID com.crystalclear.crm; sleep 12; viva login; foto login; xcrun simctl terminate $ID com.crystalclear.crm
+          for p in hoy cliente completa editar registrar rapido clientes compras lista mas; do
+            xcrun simctl launch $ID com.crystalclear.crm -demo $p >/dev/null; sleep 5; viva $p; foto $p
+            xcrun simctl terminate $ID com.crystalclear.crm || true
+          done
+          xcrun simctl ui $ID appearance dark
+          xcrun simctl launch $ID com.crystalclear.crm -demo hoy >/dev/null; sleep 5; foto hoy_oscuro
+      - name: Resultado
+        run: test -z "$PRUEBAS_FALLARON" && test -z "$SE_CERRO"

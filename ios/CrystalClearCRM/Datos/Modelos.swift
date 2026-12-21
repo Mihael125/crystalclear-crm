@@ -105,6 +105,8 @@ struct Cliente: Identifiable, Equatable {
     var notas = ""
     var creadoPor = ""
     var creadoEn = Date()
+    /// Sigue en venta (ni vendido, ni instalado, ni perdido).
+    var enSeguimiento: Bool { estado != .VENDIDO && estado != .INSTALADO && estado != .PERDIDO }
 }
 
 struct Llamada: Identifiable, Equatable {
@@ -135,6 +137,8 @@ struct Sistema: Identifiable, Equatable, Hashable {
     var codigo = ""
     var costo = ""
     var categoria = "Sistemas"
+    /// "$595.54" → 595.54
+    var precio: Double? { Double(costo.filter { $0.isNumber || $0 == "." }) }
 }
 
 struct Compra: Identifiable, Equatable {
