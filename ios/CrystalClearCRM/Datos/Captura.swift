@@ -59,7 +59,7 @@ enum Captura {
         let correo = correos(limpias).first ?? ""
         let tels = telefonos(limpias)
         // La dirección se busca sin teléfonos ni correos, para que sus números no confundan.
-        let sinContacto = limpias.map { quitar(reTelefono, de: quitar(reCorreo, de: $0.texto)) }.joined(separator: ", ")
+        let sinContacto = limpias.filter { !etiquetas.contains(Organizador.palabras($0.texto).joined(separator: " ")) }.map { quitar(reTelefono, de: quitar(reCorreo, de: $0.texto)) }.joined(separator: ", ")
         let base = Organizador.cliente(sinContacto)
         return Cliente(id: UUID().uuidString, nombre: nombre(limpias, correo: correo), telefono: tels.first ?? "",
                        otroTelefono: tels.dropFirst().first ?? "", correo: correo, direccion: base.direccion, ciudad: base.ciudad,
@@ -79,6 +79,8 @@ enum Captura {
     // MARK: Piezas
 
     // Los datos de la propia empresa salen en muchas capturas: no son del cliente.
+    private static let etiquetas: Set<String> = ["city", "ciudad", "state", "estado", "zip", "zip code", "codigo postal", "address", "street address", "direccion",
+        "home", "work", "email", "phone", "phone number", "street", "calle", "county", "country"]
     private static let telefonoPropio = "3467949398"
     private static let dominioPropio = "crystalclearwatertech.com"
 

@@ -39,12 +39,19 @@ enum LoginGoogle {
 // MARK: - Avisos (notificaciones locales, salen aunque la app esté cerrada)
 
 enum Avisos {
-    static func pedirPermiso() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    /// `alResponder` corre cuando la persona contesta: antes del permiso, iOS no guarda ningún aviso.
+    static func pedirPermiso(_ alResponder: (@MainActor @Sendable () -> Void)? = nil) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+            if let alResponder { Task { @MainActor in alResponder() } }
+        }
     }
+
+    /// Sube con cada cambio y al cerrar sesión, para que una sincronización vieja no vuelva a poner avisos.
+    @MainActor private static var turno = 0
 
     /// Deja programado en este teléfono exactamente lo que dicen los datos del equipo:
     /// si alguien movió, registró o cerró una llamada desde otro teléfono, el aviso viejo se quita.
+    @MainActor
     static func sincronizar(clientes: [Cliente], compras: [Compra], sistemas: [Sistema], yo: Miembro, miembros: [Miembro], ahora: Date = Date()) {
         struct Pendiente { let id: String; let fecha: Date; let titulo: String; let cuerpo: String; let clienteId: String? }
         var lista: [Pendiente] = []
@@ -59,7 +66,8 @@ enum Avisos {
             // Un día antes de que venza una compra, a las 9.
             let porDia = Dictionary(grouping: compras.filter { $0.estado == .APROBADA || $0.estado == .POR_APROBAR }) { Fechas.textoDia($0.fechaLimite) }
             for (dia, k) in porDia {
-                let aviso = Seguimiento.a(Fechas.calendario.date(byAdding: .day, value: -1, to: k[0].fechaLimite)!, hora: 9)
+                guard let vispera = Fechas.calendario.date(byAdding: .day, value: -1, to: k[0].fechaLimite) else { continue }
+                let aviso = Seguimiento.a(vispera, hora: 9)
                 guard aviso > ahora else { continue }
                 let nombres = k.prefix(3).map { x in "\(x.cantidad) × \(sistemas.first { $0.id == x.sistemaId }?.nombre ?? "sistema")" }.joined(separator: ", ")
                 lista.append(Pendiente(id: "compra-\(dia)", fecha: aviso, titulo: k.count == 1 ? "Mañana vence una compra" : "Mañana vencen \(k.count) compras", cuerpo: nombres, clienteId: nil))
@@ -67,23 +75,43 @@ enum Avisos {
         }
         // iOS guarda máximo 64 avisos: van los más próximos.
         let proximos = Array(lista.sorted { $0.fecha < $1.fecha }.prefix(60))
+        turno += 1
+        let mio = turno
         let centro = UNUserNotificationCenter.current()
+        // Si la llamada ya se registró o se movió desde otro teléfono, el aviso que ya salió tampoco sirve.
+        let pronto = ahora.addingTimeInterval(TimeInterval(60 * SugerenciaLlamada.minutosAvisoAntes))
+        let resueltas = clientes.filter { c in
+            guard c.estado != .PERDIDO, c.estado != .INSTALADO, let p = c.proximaLlamada else { return true }
+            return p > pronto
+        }.map { "llamada-\($0.id)" }
+        centro.removeDeliveredNotifications(withIdentifiers: resueltas)
         centro.getPendingNotificationRequests { viejos in
-            let vigentes = Set(proximos.map(\.id))
-            centro.removePendingNotificationRequests(withIdentifiers: viejos.map(\.identifier).filter { !vigentes.contains($0) })
-            for p in proximos {
-                let contenido = UNMutableNotificationContent()
-                contenido.title = p.titulo
-                contenido.body = p.cuerpo
-                contenido.sound = .default
-                if let id = p.clienteId { contenido.userInfo = ["clienteId": id] }
-                let cuando = Fechas.calendario.dateComponents([.year, .month, .day, .hour, .minute, .second], from: p.fecha)
-                centro.add(UNNotificationRequest(identifier: p.id, content: contenido, trigger: UNCalendarNotificationTrigger(dateMatching: cuando, repeats: false)))
+            let ids = viejos.map(\.identifier)
+            Task { @MainActor in
+                guard mio == turno else { return }
+                let centro = UNUserNotificationCenter.current()
+                let vigentes = Set(proximos.map(\.id))
+                centro.removePendingNotificationRequests(withIdentifiers: ids.filter { !vigentes.contains($0) })
+                for p in proximos {
+                    let contenido = UNMutableNotificationContent()
+                    contenido.title = p.titulo
+                    contenido.body = p.cuerpo
+                    contenido.sound = .default
+                    if let id = p.clienteId { contenido.userInfo = ["clienteId": id] }
+                    let cuando = Fechas.calendario.dateComponents([.year, .month, .day, .hour, .minute, .second], from: p.fecha)
+                    let pedido = UNNotificationRequest(identifier: p.id, content: contenido, trigger: UNCalendarNotificationTrigger(dateMatching: cuando, repeats: false))
+                    centro.add(pedido, withCompletionHandler: nil)
+                }
             }
         }
     }
 
-    static func quitarTodos() { UNUserNotificationCenter.current().removeAllPendingNotificationRequests() }
+    @MainActor
+    static func quitarTodos() {
+        turno += 1
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+    }
 }
 
 // MARK: - Dictado por voz (reconocimiento de Apple, en español de EE. UU.)
@@ -94,71 +122,150 @@ final class Dictado: ObservableObject {
     @Published var parcial = ""
     @Published var problema: String?
     private let reconocedor = SFSpeechRecognizer(locale: Locale(identifier: "es-US"))
-    private let motor = AVAudioEngine()
+    /// Uno nuevo cada vez: si se conectan o quitan audífonos, el anterior se queda con un formato que ya no sirve y cierra la app.
+    private var motor: AVAudioEngine?
     private var pedido: SFSpeechAudioBufferRecognitionRequest?
     private var tarea: SFSpeechRecognitionTask?
     private var alTerminar: ((String) -> Void)?
+    private var pidiendoPermiso = false
+    private var terminando = false
+    /// Cada dictado tiene su número: lo que llegue tarde de uno anterior se ignora.
+    private var turno = 0
+    private var observadores: [NSObjectProtocol] = []
 
     func alternar(_ alTerminar: @escaping (String) -> Void) {
-        if escuchando { detener() } else { empezar(alTerminar) }
+        if escuchando { terminar() } else { empezar(alTerminar) }
     }
 
     private func empezar(_ alTerminar: @escaping (String) -> Void) {
+        guard !pidiendoPermiso else { return }
         self.alTerminar = alTerminar
         problema = nil
-        SFSpeechRecognizer.requestAuthorization { estado in
-            Task { @MainActor in
-                guard estado == .authorized else { self.problema = Self.sinPermiso; return }
-                AVAudioApplication.requestRecordPermission { ok in
-                    Task { @MainActor in if ok { self.grabar() } else { self.problema = Self.sinPermiso } }
-                }
-            }
+        pidiendoPermiso = true
+        turno += 1
+        let mio = turno
+        Task { [weak self] in
+            var permitido = await Self.permisoDeVoz()
+            if permitido { permitido = await Self.permisoDeMicrofono() }
+            // Si mientras tanto se cerró la pantalla, el micrófono no se enciende.
+            guard let self, mio == self.turno else { return }
+            self.pidiendoPermiso = false
+            if permitido { self.grabar(mio) } else { self.problema = Self.sinPermiso }
         }
     }
 
     private static let sinPermiso = "Falta el permiso. Actívalo en Ajustes → CrystalClear → Micrófono y Reconocimiento de voz."
 
-    private func grabar() {
-        guard reconocedor?.isAvailable == true else { problema = "El dictado no está disponible ahora. Revisa tu internet."; return }
+    // iOS contesta en otro hilo: por eso van fuera del hilo principal.
+    nonisolated private static func permisoDeVoz() async -> Bool {
+        await withCheckedContinuation { c in
+            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
+        }
+    }
+    nonisolated private static func permisoDeMicrofono() async -> Bool {
+        await withCheckedContinuation { c in
+            AVAudioApplication.requestRecordPermission { c.resume(returning: $0) }
+        }
+    }
+    nonisolated private static func conectar(_ entrada: AVAudioInputNode, _ formato: AVAudioFormat, _ pedido: SFSpeechAudioBufferRecognitionRequest) {
+        entrada.installTap(onBus: 0, bufferSize: 1024, format: formato) { buffer, _ in pedido.append(buffer) }
+    }
+
+    private func grabar(_ mio: Int) {
+        guard let reconocedor, reconocedor.isAvailable else { problema = "El dictado no está disponible ahora. Revisa tu internet."; return }
         do {
             let sesion = AVAudioSession.sharedInstance()
             try sesion.setCategory(.record, mode: .measurement, options: .duckOthers)
             try sesion.setActive(true, options: .notifyOthersOnDeactivation)
+            let motor = AVAudioEngine()
+            let entrada = motor.inputNode
+            let formato = entrada.outputFormat(forBus: 0)
+            // Durante una llamada el micrófono viene con 0 canales, y grabar así cierra la app.
+            guard formato.sampleRate > 0, formato.channelCount > 0 else {
+                apagar()
+                problema = "El micrófono está ocupado. Si estás en una llamada, termina y vuelve a intentar."
+                return
+            }
             let pedido = SFSpeechAudioBufferRecognitionRequest()
             pedido.shouldReportPartialResults = true
+            self.motor = motor
             self.pedido = pedido
-            let entrada = motor.inputNode
-            entrada.removeTap(onBus: 0)
-            entrada.installTap(onBus: 0, bufferSize: 1024, format: entrada.outputFormat(forBus: 0)) { buffer, _ in
-                pedido.append(buffer)
-            }
+            Self.conectar(entrada, formato, pedido)
             motor.prepare()
             try motor.start()
-            escuchando = true
+            terminando = false
             parcial = ""
-            tarea = reconocedor?.recognitionTask(with: pedido) { resultado, error in
-                Task { @MainActor in
-                    if let resultado { self.parcial = resultado.bestTranscription.formattedString }
-                    if error != nil || (resultado?.isFinal ?? false) { self.detener() }
-                }
+            escuchando = true
+            tarea = reconocedor.recognitionTask(with: pedido) { [weak self] resultado, error in
+                let texto = resultado?.bestTranscription.formattedString
+                let fin = error != nil || (resultado?.isFinal ?? false)
+                let fallo = error != nil
+                Task { @MainActor [weak self] in self?.recibir(texto, fin: fin, fallo: fallo, mio) }
+            }
+            // Una llamada que entra o unos audífonos que se desconectan detienen el micrófono: se guarda lo dicho hasta ahí.
+            for aviso in [AVAudioSession.interruptionNotification, Notification.Name.AVAudioEngineConfigurationChange] {
+                let objeto: AnyObject? = aviso == Notification.Name.AVAudioEngineConfigurationChange ? motor : nil
+                observadores.append(NotificationCenter.default.addObserver(forName: aviso, object: objeto, queue: .main) { [weak self] nota in
+                    if (nota.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue { return }
+                    Task { @MainActor [weak self] in if self?.turno == mio { self?.detener() } }
+                })
             }
         } catch {
-            motor.inputNode.removeTap(onBus: 0)
+            apagar()
             problema = "No se pudo usar el micrófono. Inténtalo otra vez."
         }
     }
 
-    func detener() {
-        guard escuchando else { return }
-        motor.stop()
-        motor.inputNode.removeTap(onBus: 0)
+    private func recibir(_ texto: String?, fin: Bool, fallo: Bool, _ mio: Int) {
+        guard mio == turno, escuchando else { return }
+        if let texto, !texto.isEmpty { parcial = texto }
+        guard fin else { return }
+        if fallo && parcial.isEmpty && !terminando { problema = "No se escuchó nada. Inténtalo otra vez, más cerca del micrófono." }
+        detener()
+    }
+
+    /// "Listo, terminar": apaga el micrófono y espera un momento las últimas palabras. Otro toque lo cierra ya.
+    private func terminar() {
+        guard !terminando else { detener(); return }
+        terminando = true
+        motor?.stop()
+        motor?.inputNode.removeTap(onBus: 0)
         pedido?.endAudio()
-        tarea?.cancel()
+        let mio = turno
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard let self, mio == self.turno else { return }
+            self.detener()
+        }
+    }
+
+    /// Cierra el dictado de inmediato y entrega lo que se haya entendido.
+    func detener() {
+        turno += 1
+        pidiendoPermiso = false
+        guard escuchando else { return }
         escuchando = false
+        apagar()
         let texto = parcial.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !texto.isEmpty { alTerminar?(texto) }
         parcial = ""
-        try? AVAudioSession.sharedInstance().setActive(false)
+        if !texto.isEmpty { alTerminar?(texto) }
+        alTerminar = nil
+    }
+
+    private func apagar() {
+        observadores.forEach { NotificationCenter.default.removeObserver($0) }
+        observadores = []
+        if let motor {
+            if motor.isRunning { motor.stop() }
+            motor.inputNode.removeTap(onBus: 0)
+        }
+        motor = nil
+        pedido?.endAudio()
+        pedido = nil
+        tarea?.cancel()
+        tarea = nil
+        terminando = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
 
@@ -180,9 +287,12 @@ enum Fotos {
         guard let imagen = UIImage(data: datos) else { return nil }
         let escala = min(1, 1600 / max(imagen.size.width, imagen.size.height))
         let tam = CGSize(width: imagen.size.width * escala, height: imagen.size.height * escala)
-        let reducida = UIGraphicsImageRenderer(size: tam).image { _ in imagen.draw(in: CGRect(origin: .zero, size: tam)) }
+        // Sin esto la hace 3 veces más grande (la densidad de la pantalla).
+        let formato = UIGraphicsImageRendererFormat()
+        formato.scale = 1
+        let reducida = UIGraphicsImageRenderer(size: tam, format: formato).image { _ in imagen.draw(in: CGRect(origin: .zero, size: tam)) }
         let url = carpeta(nombreCarpeta).appendingPathComponent("\(nombre).jpg")
-        guard let jpg = reducida.jpegData(compressionQuality: 0.85), (try? jpg.write(to: url)) != nil else { return nil }
+        guard let jpg = reducida.jpegData(compressionQuality: 0.85), (try? jpg.write(to: url, options: .atomic)) != nil else { return nil }
         return url
     }
 

@@ -16,6 +16,7 @@ struct AgregarRapidoView: View {
     @State private var miniatura: UIImage?
     @State private var lineas: [LineaCaptura] = []
     @State private var guardado = false
+    @State private var dictando = false
     private let capturaInicial: URL?
 
     init(textoInicial: String = "", capturaInicial: URL? = nil) {
@@ -63,14 +64,14 @@ struct AgregarRapidoView: View {
                     .lineLimit(5...12).padding(14)
                     .background(Color.superficie, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.borde))
-                BotonDictar { texto = unirDictado(texto, $0) }
+                BotonDictar(escuchando: $dictando) { texto = unirDictado(texto, $0) }
             }
             .padding(16)
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             Button { organizar(nil) } label: { Label("Organizar", systemImage: "sparkles") }
-                .buttonStyle(BotonPrincipal(color: vacio ? .gray : .marca)).disabled(vacio || leyendo).padding(16).background(.bar)
+                .buttonStyle(BotonPrincipal()).disabled(vacio || leyendo || dictando).padding(16).background(.bar)
         }
     }
 
@@ -130,13 +131,13 @@ struct AgregarRapidoView: View {
             HStack {
                 Button("Volver") { borrador = nil; lineas = []; miniatura = nil }.buttonStyle(.bordered).controlSize(.large)
                 Button {
-                    guard var b = borrador else { return }
+                    guard !guardado, var b = borrador else { return }
                     b.proximaLlamada = agendar ? fecha : nil
                     repo.agregarCliente(b)
                     guardado = true
                     cerrar()
                 } label: { Text("Guardar cliente") }
-                .buttonStyle(BotonPrincipal(color: sinNombre ? .gray : .marca)).disabled(sinNombre)
+                .buttonStyle(BotonPrincipal()).disabled(sinNombre)
             }
             .padding(16).background(.bar)
         }

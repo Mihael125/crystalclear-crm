@@ -41,7 +41,7 @@ jobs:
           viva() { xcrun simctl spawn $ID launchctl list | grep -q com.crystalclear.crm && echo "VIVA:$1" || { echo "SE_CERRO:$1"; echo "SE_CERRO=1" >> $GITHUB_ENV; }; }
           abrir() { xcrun simctl launch $ID com.crystalclear.crm -demo $1 "$PWD/Pruebas/capturas/formulario.png" >/dev/null; sleep ${3:-4}; viva $2; foto $2; xcrun simctl terminate $ID com.crystalclear.crm || true; }
           xcrun simctl launch $ID com.crystalclear.crm; sleep 12; viva login; foto login; xcrun simctl terminate $ID com.crystalclear.crm
-          for p in hoy cliente completa editar registrar rapido captura clientes compras lista mas vacio; do abrir $p $p; done
+          for p in hoy cliente completa editar registrar rapido captura clientes compras lista mas vacio intro; do abrir $p $p; done
           xcrun simctl ui $ID appearance dark
           for p in hoy cliente registrar lista captura; do abrir $p ${p}_oscuro; done
           xcrun simctl ui $ID appearance light

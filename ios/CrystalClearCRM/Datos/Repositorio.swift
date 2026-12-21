@@ -16,11 +16,19 @@ final class Repositorio: ObservableObject {
     @Published var sesionId: String?
     /// Mensaje para mostrar cuando la nube rechaza un cambio.
     @Published var problema: String?
+    /// El Dueño quitó el acceso con la app abierta: trae el correo, y la app cierra la sesión.
+    @Published var accesoPerdido: String?
     private(set) var esDemo = false
 
     private lazy var db = Firestore.firestore()
     private var empresa: DocumentReference { db.collection("empresas").document("crystalclear") }
     private var escuchas: [ListenerRegistration] = []
+    /// Colecciones que ya llegaron al menos una vez (del teléfono o de la nube).
+    private var cargadas: Set<String> = []
+    /// Firestore apaga una escucha cuando la nube la rechaza; hay que volver a pedirla.
+    private var escuchasCaidas = false
+    private var verificando = false
+    private var zona = TimeZone.current.identifier
 
     var usuarioActual: Miembro {
         miembros.first { $0.id == sesionId }
@@ -36,56 +44,126 @@ final class Repositorio: ObservableObject {
         guard let usuario = Auth.auth().currentUser else { return .error("No hay sesión de Google.") }
         guard let correo = usuario.email?.lowercased() else { return .error("La cuenta de Google no tiene correo.") }
         do {
+            let yo: Miembro
             let doc = try await empresa.collection("miembros").document(correo).getDocument()
-            if doc.exists {
-                if (doc.data()?["activo"] as? Bool) == false { return .sinAcceso(correo) }
+            if doc.exists, let datos = doc.data() {
+                // Las reglas piden activo == true: sin eso no se podría leer nada.
+                guard (datos["activo"] as? Bool) == true else { return .sinAcceso(correo) }
+                yo = Miembro(id: correo, datos: datos)
             } else {
+                // Sin internet no se puede saber si es la primera vez, y crear al Dueño se quedaría esperando para siempre.
+                if doc.metadata.isFromCache { return .error(Self.sinInternet) }
                 let dueno = try await empresa.collection("config").document("dueno").getDocument()
                 if dueno.exists { return .sinAcceso(correo) }
-                let yo = Miembro(id: correo, nombre: usuario.displayName ?? String(correo.split(separator: "@").first ?? ""), correo: correo, rol: .DUENO)
+                if dueno.metadata.isFromCache { return .error(Self.sinInternet) }
+                let nombre = (usuario.displayName ?? "").trimmingCharacters(in: .whitespaces)
+                yo = Miembro(id: correo, nombre: nombre.isEmpty ? String(correo.split(separator: "@").first ?? "") : nombre, correo: correo, rol: .DUENO).con([:])
                 let lote = db.batch()
                 lote.setData(["correo": correo], forDocument: empresa.collection("config").document("dueno"))
-                lote.setData(mapa(yo), forDocument: empresa.collection("miembros").document(correo))
+                lote.setData(yo.campos.paraNube, forDocument: empresa.collection("miembros").document(correo))
                 try await lote.commit()
             }
+            // Desde el primer momento se sabe quién es y si es Dueño, sin esperar la lista del equipo.
+            if !miembros.contains(where: { $0.id == correo }) { miembros.append(yo) }
             sesionId = correo
             escuchar()
             return .dentro
         } catch {
+            let e = error as NSError
+            if e.domain == FirestoreErrorDomain && e.code == FirestoreErrorCode.unavailable.rawValue { return .error(Self.sinInternet) }
             return .error(error.localizedDescription)
         }
     }
+    private static let sinInternet = "No hay internet. Conéctate para entrar la primera vez."
 
     func desconectar() {
         escuchas.forEach { $0.remove() }
         escuchas = []
+        cargadas = []
+        escuchasCaidas = false
+        tareaAvisos?.cancel()
         try? Auth.auth().signOut()
         sesionId = nil
-        clientes = []; llamadas = []; compras = []
+        accesoPerdido = nil
+        miembros = []; clientes = []; llamadas = []; compras = []; proveedores = []; sistemas = []
         Avisos.quitarTodos()
     }
 
     private func escuchar() {
         escuchas.forEach { $0.remove() }
         escuchas = []
-        func escucha<T>(_ col: String, _ convertir: @escaping (QueryDocumentSnapshot) -> T?, _ aplicar: @escaping ([T]) -> Void) {
-            escuchas.append(empresa.collection(col).addSnapshotListener { snap, _ in
-                guard let snap else { return }
-                let lista = snap.documents.compactMap(convertir)
-                Task { @MainActor in aplicar(lista) }
+        escuchasCaidas = false
+        func escucha<T>(_ col: String, _ convertir: @escaping (String, [String: Any]) -> T?, _ aplicar: @escaping ([T]) -> Void) {
+            escuchas.append(empresa.collection(col).addSnapshotListener { [weak self] snap, error in
+                // Firestore avisa en el hilo principal: se aplica enseguida, sin que se cuele un cierre de sesión.
+                MainActor.assumeIsolated {
+                    guard let self, self.sesionId != nil else { return }
+                    if error != nil {
+                        self.escuchasCaidas = true
+                        self.verificarAcceso()
+                        return
+                    }
+                    guard let snap else { return }
+                    self.cargadas.insert(col)
+                    aplicar(snap.documents.compactMap { convertir($0.documentID, $0.data()) })
+                    self.sincronizarAvisos()
+                }
             })
         }
-        escucha("miembros", Self.miembro) { [weak self] in self?.miembros = $0; self?.sincronizarAvisos() }
-        escucha("clientes", Self.cliente) { [weak self] in self?.clientes = $0; self?.sincronizarAvisos() }
-        escucha("llamadas", Self.llamada) { [weak self] in self?.llamadas = $0 }
-        escucha("compras", Self.compra) { [weak self] in self?.compras = $0; self?.sincronizarAvisos() }
-        escucha("proveedores", Self.proveedor) { [weak self] in self?.proveedores = $0.sorted { $0.nombre < $1.nombre } }
-        escucha("sistemas", Self.sistema) { [weak self] in self?.sistemas = $0 }
+        escucha("miembros", { id, d -> Miembro? in Miembro(id: id, datos: d) }) { [weak self] (x: [Miembro]) in
+            self?.miembros = x
+            self?.revisarMiAcceso()
+        }
+        escucha("clientes", { id, d -> Cliente? in Cliente(id: id, datos: d) }) { [weak self] (x: [Cliente]) in self?.clientes = x }
+        escucha("llamadas", Self.llamada) { [weak self] (x: [Llamada]) in self?.llamadas = x }
+        escucha("compras", Self.compra) { [weak self] (x: [Compra]) in self?.compras = x }
+        escucha("proveedores", { id, d -> Proveedor? in Proveedor(id: id, datos: d) }) { [weak self] (x: [Proveedor]) in
+            self?.proveedores = x.sorted { $0.nombre < $1.nombre }
+        }
+        escucha("sistemas", { id, d -> Sistema? in Sistema(id: id, datos: d) }) { [weak self] (x: [Sistema]) in self?.sistemas = x }
+    }
+
+    // MARK: Acceso
+
+    /// Si en la lista del equipo ya no estoy, o estoy sin acceso, se confirma con la nube.
+    private func revisarMiAcceso() {
+        guard let correo = sesionId else { return }
+        if miembros.first(where: { $0.id == correo })?.activo != true { verificarAcceso() }
+    }
+    private func verificarAcceso() {
+        guard !esDemo, !verificando, let correo = sesionId else { return }
+        verificando = true
+        Task { [weak self] in
+            guard let self else { return }
+            var quitado = false, vigente = false
+            // Sin internet no se decide nada: se vuelve a revisar al regresar a la app.
+            if let doc = try? await self.empresa.collection("miembros").document(correo).getDocument(source: .server) {
+                vigente = doc.exists && (doc.data()?["activo"] as? Bool) == true
+                quitado = !vigente
+            }
+            if vigente && self.escuchasCaidas { try? await Task.sleep(for: .seconds(10)) }
+            self.verificando = false
+            guard self.sesionId == correo else { return }
+            if quitado { self.accesoPerdido = correo }
+            else if vigente && self.escuchasCaidas { self.escuchar() }
+        }
+    }
+
+    /// Al regresar a la app: avisos al día y, si se cayó la conexión con los datos, se vuelve a pedir.
+    func alVolver() {
+        if escuchasCaidas { verificarAcceso() }
+        // Las horas se guardan sin zona ("6 p. m."): si cambió la zona del teléfono, se vuelven a leer.
+        if sesionId != nil, !esDemo, zona != TimeZone.current.identifier {
+            zona = TimeZone.current.identifier
+            escuchar()
+        }
+        sincronizarAvisos()
     }
 
     private var tareaAvisos: Task<Void, Never>?
     func sincronizarAvisos() {
-        guard !esDemo, sesionId != nil else { return }
+        // Con datos a medias se borrarían avisos que sí van.
+        guard !esDemo, sesionId != nil, cargadas.isSuperset(of: ["miembros", "clientes", "compras", "sistemas"]) else { return }
         tareaAvisos?.cancel()
         tareaAvisos = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
@@ -94,20 +172,55 @@ final class Repositorio: ObservableObject {
         }
     }
 
-    /// Guarda sin borrar campos que haya agregado otra versión de la app, y avisa si la nube lo rechaza.
-    private func escribir(_ coleccion: String, _ id: String, _ datos: [String: Any]) {
-        guard !esDemo else { return }
-        empresa.collection(coleccion).document(id).setData(datos, merge: true) { [weak self] e in self?.revisar(e) }
+    /// Manda solo los campos que cambiaron. Lo nuevo se crea; lo que ya existía se actualiza,
+    /// y así un cliente que otro eliminó no reaparece a medias.
+    private func escribir<T: GuardadoEnNube>(_ coleccion: String, _ x: T) {
+        let datos = x.cambios.paraNube
+        guard !esDemo, !datos.isEmpty, Self.idValido(x.id) else { return }
+        let doc = empresa.collection(coleccion).document(x.id)
+        if x.original == nil {
+            doc.setData(datos, merge: true) { [weak self] e in self?.revisar(e) }
+        } else {
+            doc.updateData(datos) { [weak self] e in self?.revisar(e) }
+        }
     }
     private func borrar(_ coleccion: String, _ id: String) {
-        guard !esDemo else { return }
+        guard !esDemo, Self.idValido(id) else { return }
         empresa.collection(coleccion).document(id).delete { [weak self] e in self?.revisar(e) }
     }
+    /// Firestore cierra la app si el id está vacío o trae "/".
+    private static func idValido(_ id: String) -> Bool { !id.isEmpty && !id.contains("/") }
+
     nonisolated private func revisar(_ e: Error?) {
-        guard let e else { return }
-        let negado = (e as NSError).domain == FirestoreErrorDomain && (e as NSError).code == FirestoreErrorCode.permissionDenied.rawValue
-        let texto = negado ? "No tienes permiso para ese cambio. Pídeselo al Dueño." : "No se pudo guardar: \(e.localizedDescription)"
-        Task { @MainActor [weak self] in self?.problema = texto }
+        guard let e = e as NSError? else { return }
+        var texto = "No se pudo guardar: \(e.localizedDescription)"
+        if e.domain == FirestoreErrorDomain {
+            if e.code == FirestoreErrorCode.permissionDenied.rawValue { texto = "No tienes permiso para ese cambio. Pídeselo al Dueño." }
+            if e.code == FirestoreErrorCode.notFound.rawValue { texto = Self.yaNoExiste }
+        }
+        let mensaje = texto
+        Task { @MainActor [weak self] in if self?.sesionId != nil { self?.problema = mensaje } }
+    }
+    nonisolated private static let yaNoExiste = "Eso ya no existe: lo eliminaron desde otro teléfono."
+
+    /// Espera a que termine de cerrarse la hoja; si no, iOS no muestra el mensaje.
+    private func avisar(_ texto: String) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            self?.problema = texto
+        }
+    }
+
+    /// Pone el cambio en la lista de la pantalla, encima de lo último que llegó de la nube.
+    /// Devuelve false si lo eliminaron mientras se editaba.
+    private static func poner<T: GuardadoEnNube>(_ x: T, en lista: inout [T]) -> Bool {
+        if let i = lista.firstIndex(where: { $0.id == x.id }) {
+            lista[i] = lista[i].con(x.cambios)
+            return true
+        }
+        guard x.original == nil else { return false }
+        lista.append(x.con([:]))
+        return true
     }
 
     // MARK: Consultas
@@ -122,8 +235,9 @@ final class Repositorio: ObservableObject {
         clientes.filter { $0.enSeguimiento && $0.proximaLlamada == nil }.sorted { $0.creadoEn > $1.creadoEn }
     }
     func proximas(_ ahora: Date = Date(), dias: Int = 7) -> [Cliente] {
-        let manana = Fechas.calendario.date(byAdding: .day, value: 1, to: Fechas.inicioDelDia(ahora))!
-        let fin = Fechas.calendario.date(byAdding: .day, value: dias, to: manana)!
+        let hoy = Fechas.inicioDelDia(ahora)
+        guard let manana = Fechas.calendario.date(byAdding: .day, value: 1, to: hoy),
+              let fin = Fechas.calendario.date(byAdding: .day, value: dias, to: manana) else { return [] }
         return activos.filter { $0.proximaLlamada! >= manana && $0.proximaLlamada! < fin }.sorted { $0.proximaLlamada! < $1.proximaLlamada! }
     }
     func porInstalar() -> [Cliente] { clientes.filter { $0.estado == .VENDIDO }.sorted { $0.nombre < $1.nombre } }
@@ -145,7 +259,7 @@ final class Repositorio: ObservableObject {
         activos.filter { Fechas.calendario.isDate($0.proximaLlamada!, inSameDayAs: ahora) }.sorted { $0.proximaLlamada! < $1.proximaLlamada! }
     }
     func comprasPorVencer(_ hoy: Date = Date()) -> [Compra] {
-        let limite = Fechas.calendario.date(byAdding: .day, value: 7, to: hoy)!
+        let limite = Fechas.calendario.date(byAdding: .day, value: 7, to: hoy) ?? hoy
         return compras.filter { ($0.estado == .POR_APROBAR || $0.estado == .APROBADA) && $0.fechaLimite <= limite }
     }
     func listaDeCompra() -> [GrupoProveedor] {
@@ -155,15 +269,17 @@ final class Repositorio: ObservableObject {
     // MARK: Cambios (se guardan en Firestore; la escucha actualiza la pantalla)
 
     func registrarLlamada(_ clienteId: String, _ r: ResultadoLlamada, proxima: Date?, nota: String, ahora: Date = Date()) {
-        guard var c = cliente(clienteId) else { return }
+        guard var c = cliente(clienteId) else { avisar(Self.yaNoExiste); return }
+        // Dos toques seguidos en Guardar son una sola llamada.
+        if llamadas.contains(where: { $0.clienteId == clienteId && $0.resultado == r && $0.nota == nota && abs($0.fecha.timeIntervalSince(ahora)) < 3 }) { return }
         c.estado = Seguimiento.nuevoEstado(c.estado, r)
         c.ultimaLlamada = ahora
         c.proximaLlamada = proxima
         guardar(c)
         let l = Llamada(id: UUID().uuidString, clienteId: clienteId, fecha: ahora, resultado: r, nota: nota, hechaPor: usuarioActual.nombre)
         llamadas.append(l)
-        escribir("llamadas", l.id, mapa(l))
-        sincronizarAvisos()
+        guard !esDemo else { return }
+        empresa.collection("llamadas").document(l.id).setData(mapa(l)) { [weak self] e in self?.revisar(e) }
     }
 
     func agregarCliente(_ c: Cliente) {
@@ -174,16 +290,36 @@ final class Repositorio: ObservableObject {
     }
 
     func guardar(_ c: Cliente) {
-        if let i = clientes.firstIndex(where: { $0.id == c.id }) { clientes[i] = c } else { clientes.append(c) }
-        escribir("clientes", c.id, mapa(c))
+        guard Self.poner(c, en: &clientes) else { avisar(Self.yaNoExiste); return }
+        escribir("clientes", c)
         sincronizarAvisos()
     }
-    func guardar(_ p: Proveedor) { escribir("proveedores", p.id, mapa(p)) }
-    func guardar(_ s: Sistema) { escribir("sistemas", s.id, mapa(s)) }
-    func guardar(_ m: Miembro) { escribir("miembros", m.id, mapa(m)) }
+    func guardar(_ p: Proveedor) { escribir("proveedores", p) }
+    func guardar(_ s: Sistema) { escribir("sistemas", s) }
+    func guardar(_ m: Miembro) {
+        guard !esDemo else { return }
+        let actual = miembros.first { $0.id == m.id }
+        if m.original == nil {
+            // Escribirlo encima le cambiaría el rol o le devolvería el acceso sin querer.
+            if let actual {
+                avisar(actual.activo ? "\(actual.nombre) ya está en el equipo con ese correo."
+                       : "\(actual.nombre) ya está en la lista, sin acceso. Dáselo otra vez con el botón de los tres puntos.")
+                return
+            }
+            if !cargadas.contains("miembros") { avisar("El equipo todavía se está cargando. Inténtalo otra vez en un momento."); return }
+            guard Miembro.correoValido(m.id) else { avisar("Ese correo no está bien escrito. Revísalo y agrégalo otra vez."); return }
+        }
+        escribir("miembros", m)
+        // Los clientes guardan el nombre del encargado: si cambia de nombre, siguen siendo suyos.
+        if let actual, !actual.nombre.isEmpty, m.cambios["nombre"] != nil, actual.nombre != m.nombre,
+           !miembros.contains(where: { $0.id != m.id && $0.nombre == actual.nombre }) {
+            for var c in clientes where c.asignadoA == actual.nombre { c.asignadoA = m.nombre; guardar(c) }
+        }
+    }
 
     func eliminarCliente(_ id: String) {
         llamadas.filter { $0.clienteId == id }.forEach { borrar("llamadas", $0.id) }
+        llamadas.removeAll { $0.clienteId == id }
         clientes.removeAll { $0.id == id }
         borrar("clientes", id)
         sincronizarAvisos()
@@ -193,14 +329,28 @@ final class Repositorio: ObservableObject {
         c.estado = .INSTALADO; c.sistemaInstalado = sistema; c.fechaInstalacion = fecha; c.proximaLlamada = nil
         guardar(c)
     }
-    func eliminarCompra(_ id: String) { compras.removeAll { $0.id == id }; borrar("compras", id); sincronizarAvisos() }
+    private static let yaAprobada = "El Dueño ya aprobó esa compra. Solo el Dueño puede cambiarla."
+    func eliminarCompra(_ id: String) {
+        guard esDueno || compras.first(where: { $0.id == id })?.estado == .POR_APROBAR else { avisar(Self.yaAprobada); return }
+        compras.removeAll { $0.id == id }
+        borrar("compras", id)
+        sincronizarAvisos()
+    }
+    /// Cambia el estado solo si la compra sigue como se veía en la pantalla.
+    private func cambiarCompra(_ id: String, desde: EstadoCompra, _ cambio: (inout Compra) -> Void) {
+        guard var k = compras.first(where: { $0.id == id }), k.estado == desde else { return }
+        cambio(&k)
+        guardar(k)
+    }
     func regresarALista(_ id: String) {
-        guard var k = compras.first(where: { $0.id == id }) else { return }
-        k.estado = .APROBADA; k.compradaEn = nil; guardar(k)
+        cambiarCompra(id, desde: .COMPRADA) { $0.estado = .APROBADA; $0.compradaEn = nil }
     }
     func guardar(_ k: Compra) {
-        if let i = compras.firstIndex(where: { $0.id == k.id }) { compras[i] = k } else { compras.append(k) }
-        escribir("compras", k.id, mapa(k))
+        // La aprobaron mientras alguien del equipo la editaba: no se cambia lo aprobado.
+        if !esDueno, k.estado == .POR_APROBAR, k.original != nil,
+           let actual = compras.first(where: { $0.id == k.id }), actual.estado != .POR_APROBAR { avisar(Self.yaAprobada); return }
+        guard Self.poner(k, en: &compras) else { avisar(Self.yaNoExiste); return }
+        escribir("compras", k)
         sincronizarAvisos()
     }
 
@@ -214,101 +364,39 @@ final class Repositorio: ObservableObject {
         }
     }
     func aprobarCompra(_ id: String) {
-        guard var k = compras.first(where: { $0.id == id }) else { return }
-        k.estado = .APROBADA; k.aprobadaPor = usuarioActual.nombre; guardar(k)
+        let yo = usuarioActual.nombre
+        cambiarCompra(id, desde: .POR_APROBAR) { $0.estado = .APROBADA; $0.aprobadaPor = yo }
     }
     func marcarComprado(_ ids: [String]) {
-        for id in ids { if var k = compras.first(where: { $0.id == id }) { k.estado = .COMPRADA; k.compradaEn = Date(); guardar(k) } }
+        for id in ids { cambiarCompra(id, desde: .APROBADA) { $0.estado = .COMPRADA; $0.compradaEn = Date() } }
     }
     func marcarRecibido(_ id: String) {
-        guard var k = compras.first(where: { $0.id == id }) else { return }
-        k.estado = .RECIBIDA; k.recibidaEn = Date(); k.cantidadRecibida = k.cantidad; guardar(k)
+        cambiarCompra(id, desde: .COMPRADA) { $0.estado = .RECIBIDA; $0.recibidaEn = Date(); $0.cantidadRecibida = $0.cantidad }
     }
 
-    // MARK: Conversión a Firestore (mismos campos que Android)
+    // MARK: Conversión a Firestore (las demás están en Modelos.swift)
 
-    private func opt(_ v: Any?) -> Any { v ?? NSNull() }
-
-    private func mapa(_ m: Miembro) -> [String: Any] {
-        ["nombre": m.nombre, "correo": m.correo, "rol": m.rol.rawValue, "activo": m.activo, "telefono": m.telefono]
-    }
-    private func mapa(_ c: Cliente) -> [String: Any] {
-        ["nombre": c.nombre, "telefono": c.telefono, "otroTelefono": c.otroTelefono, "correo": c.correo,
-         "direccion": c.direccion, "ciudad": c.ciudad, "origen": c.origen, "referidoPor": c.referidoPor,
-         "sistemaInteres": c.sistemaInteres, "cotizacion": c.cotizacion, "estado": c.estado.rawValue,
-         "asignadoA": c.asignadoA, "proximaLlamada": opt(c.proximaLlamada.map(Fechas.texto)),
-         "ultimaLlamada": opt(c.ultimaLlamada.map(Fechas.texto)), "sistemaInstalado": c.sistemaInstalado,
-         "fechaInstalacion": opt(c.fechaInstalacion.map(Fechas.textoDia)), "notas": c.notas, "creadoPor": c.creadoPor,
-         "creadoEn": Fechas.texto(c.creadoEn)]
-    }
     private func mapa(_ l: Llamada) -> [String: Any] {
         ["clienteId": l.clienteId, "fecha": Fechas.texto(l.fecha), "resultado": l.resultado.rawValue, "nota": l.nota, "hechaPor": l.hechaPor]
     }
-    private func mapa(_ k: Compra) -> [String: Any] {
-        ["sistemaId": k.sistemaId, "cantidad": k.cantidad, "clienteId": opt(k.clienteId),
-         "fechaLimite": Fechas.textoDia(k.fechaLimite), "estado": k.estado.rawValue, "agregadaPor": k.agregadaPor,
-         "aprobadaPor": opt(k.aprobadaPor), "compradaEn": opt(k.compradaEn.map(Fechas.textoDia)),
-         "recibidaEn": opt(k.recibidaEn.map(Fechas.textoDia)), "cantidadRecibida": opt(k.cantidadRecibida)]
+    nonisolated private static func llamada(_ id: String, _ d: [String: Any]) -> Llamada? {
+        guard let r = ResultadoLlamada(rawValue: d["resultado"] as? String ?? "") else { return nil }
+        return Llamada(id: id, clienteId: d["clienteId"] as? String ?? "", fecha: Fechas.leer(d["fecha"] as? String) ?? Date(),
+                       resultado: r, nota: d["nota"] as? String ?? "", hechaPor: d["hechaPor"] as? String ?? "")
     }
-    private func mapa(_ p: Proveedor) -> [String: Any] {
-        ["nombre": p.nombre, "telefono": p.telefono, "correo": p.correo, "contacto": p.contacto, "diasEntrega": opt(p.diasEntrega), "notas": p.notas]
-    }
-    private func mapa(_ s: Sistema) -> [String: Any] {
-        ["nombre": s.nombre, "proveedorId": s.proveedorId, "modelo": s.modelo, "activo": s.activo,
-         "codigo": s.codigo, "costo": s.costo, "categoria": s.categoria]
-    }
-
-    nonisolated private static func t(_ d: [String: Any], _ k: String) -> String { d[k] as? String ?? "" }
-    nonisolated private static func n(_ d: [String: Any], _ k: String) -> Int? { (d[k] as? NSNumber)?.intValue }
-
-    nonisolated static func miembro(_ s: QueryDocumentSnapshot) -> Miembro? {
-        let d = s.data()
-        return Miembro(id: s.documentID, nombre: t(d, "nombre"), correo: t(d, "correo").isEmpty ? s.documentID : t(d, "correo"),
-                       rol: Rol(rawValue: t(d, "rol")) ?? .EQUIPO, activo: d["activo"] as? Bool ?? true, telefono: t(d, "telefono"))
-    }
-    nonisolated static func cliente(_ s: QueryDocumentSnapshot) -> Cliente? {
-        let d = s.data()
-        return Cliente(id: s.documentID, nombre: t(d, "nombre"), telefono: t(d, "telefono"), otroTelefono: t(d, "otroTelefono"),
-                       correo: t(d, "correo"), direccion: t(d, "direccion"), ciudad: t(d, "ciudad"), origen: t(d, "origen"),
-                       referidoPor: t(d, "referidoPor"), sistemaInteres: t(d, "sistemaInteres"), cotizacion: t(d, "cotizacion"),
-                       estado: EstadoCliente(rawValue: t(d, "estado")) ?? .NUEVO, asignadoA: t(d, "asignadoA"),
-                       proximaLlamada: Fechas.leer(d["proximaLlamada"] as? String), ultimaLlamada: Fechas.leer(d["ultimaLlamada"] as? String),
-                       sistemaInstalado: t(d, "sistemaInstalado"), fechaInstalacion: Fechas.leerDia(d["fechaInstalacion"] as? String),
-                       notas: t(d, "notas"), creadoPor: t(d, "creadoPor"), creadoEn: Fechas.leer(d["creadoEn"] as? String) ?? Date())
-    }
-    nonisolated static func llamada(_ s: QueryDocumentSnapshot) -> Llamada? {
-        let d = s.data()
-        guard let r = ResultadoLlamada(rawValue: t(d, "resultado")) else { return nil }
-        return Llamada(id: s.documentID, clienteId: t(d, "clienteId"), fecha: Fechas.leer(d["fecha"] as? String) ?? Date(),
-                       resultado: r, nota: t(d, "nota"), hechaPor: t(d, "hechaPor"))
-    }
-    nonisolated static func compra(_ s: QueryDocumentSnapshot) -> Compra? {
-        let d = s.data()
-        guard let e = EstadoCompra(rawValue: t(d, "estado")) else { return nil }
-        return Compra(id: s.documentID, sistemaId: t(d, "sistemaId"), cantidad: n(d, "cantidad") ?? 1, clienteId: d["clienteId"] as? String,
-                      fechaLimite: Fechas.leerDia(d["fechaLimite"] as? String) ?? Date(), estado: e, agregadaPor: t(d, "agregadaPor"),
-                      aprobadaPor: d["aprobadaPor"] as? String, compradaEn: Fechas.leerDia(d["compradaEn"] as? String),
-                      recibidaEn: Fechas.leerDia(d["recibidaEn"] as? String), cantidadRecibida: n(d, "cantidadRecibida"))
-    }
-    nonisolated static func proveedor(_ s: QueryDocumentSnapshot) -> Proveedor? {
-        let d = s.data()
-        return Proveedor(id: s.documentID, nombre: t(d, "nombre"), telefono: t(d, "telefono"), correo: t(d, "correo"),
-                         contacto: t(d, "contacto"), diasEntrega: n(d, "diasEntrega"), notas: t(d, "notas"))
-    }
-    nonisolated static func sistema(_ s: QueryDocumentSnapshot) -> Sistema? {
-        let d = s.data()
-        return Sistema(id: s.documentID, nombre: t(d, "nombre"), proveedorId: t(d, "proveedorId"), modelo: t(d, "modelo"),
-                       activo: d["activo"] as? Bool ?? true, codigo: t(d, "codigo"), costo: t(d, "costo"),
-                       categoria: t(d, "categoria").isEmpty ? "Sistemas" : t(d, "categoria"))
+    nonisolated private static func compra(_ id: String, _ d: [String: Any]) -> Compra? {
+        guard EstadoCompra(rawValue: d["estado"] as? String ?? "") != nil else { return nil }
+        return Compra(id: id, datos: d)
     }
 }
 
 #if DEBUG
 extension Repositorio {
     /// Datos inventados para revisar las pantallas en el simulador, sin tocar la nube.
-    func cargarDemo() {
+    func cargarDemo(vacio: Bool = false) {
         esDemo = true
         sesionId = "demo"
+        if vacio { miembros = [Miembro(id: "demo", nombre: "Dueño Demo", correo: "demo@ejemplo.com", rol: .DUENO)]; return }
         let hoy = Fechas.inicioDelDia(Date())
         func d(_ dias: Int, _ h: Int) -> Date { Seguimiento.a(Fechas.calendario.date(byAdding: .day, value: dias, to: hoy)!, hora: h) }
         miembros = [Miembro(id: "demo", nombre: "Dueño Demo", correo: "demo@ejemplo.com", rol: .DUENO), Miembro(id: "b", nombre: "Ana Demo", correo: "ana@ejemplo.com", rol: .EQUIPO)]
@@ -317,11 +405,12 @@ extension Repositorio {
             Cliente(id: "2", nombre: "María de León", telefono: "(281) 555-0111", ciudad: "Cypress", estado: .COTIZADO, asignadoA: "Ana Demo", proximaLlamada: d(-2, 10)),
             Cliente(id: "3", nombre: "José Ruiz", telefono: "(713) 555-0122", ciudad: "Spring", asignadoA: "Dueño Demo"),
             Cliente(id: "4", nombre: "Carmen Ortiz", telefono: "(346) 555-0133", ciudad: "Katy", estado: .POR_LLAMAR, asignadoA: "Dueño Demo", proximaLlamada: d(2, 10)),
+            Cliente(id: "6", nombre: "Guadalupe Hernández de la Garza", telefono: "(832) 555-0166", ciudad: "The Woodlands, TX 77389", estado: .POR_LLAMAR, asignadoA: "Dueño Demo", proximaLlamada: d(0, 20)),
             Cliente(id: "5", nombre: "Luis Peña", telefono: "(832) 555-0144", ciudad: "Humble", sistemaInteres: "Suavizador", estado: .VENDIDO, asignadoA: "Dueño Demo"),
         ]
         llamadas = [Llamada(id: "l", clienteId: "1", fecha: d(-2, 11), resultado: .LO_VA_A_CONSULTAR, nota: "Le gustó el precio.", hechaPor: "Dueño Demo")]
-        proveedores = [Proveedor(id: "p", nombre: "Proveedor Demo")]
-        sistemas = [Sistema(id: "a", nombre: "Suavizador 1.5 cu ft", proveedorId: "p", codigo: "SUA-15", costo: "$595.54"), Sistema(id: "b", nombre: "Ósmosis inversa sin tanque", proveedorId: "p", codigo: "RO-600", costo: "$209.00")]
+        proveedores = [Proveedor(id: "p", nombre: "Proveedor Demo"), Proveedor(id: "q", nombre: "Segundo Proveedor de Agua")]
+        sistemas = [Sistema(id: "a", nombre: "Suavizador 1.5 cu ft", proveedorId: "p", codigo: "SUA-15", costo: "$595.54"), Sistema(id: "b", nombre: "Ósmosis inversa IntelliClear RO600 sin tanque", proveedorId: "q", codigo: "RO-600", costo: "$209.00")]
         compras = [
             Compra(id: "k1", sistemaId: "a", cantidad: 1, clienteId: "5", fechaLimite: d(2, 0), estado: .APROBADA, agregadaPor: "Dueño Demo"),
             Compra(id: "k2", sistemaId: "b", cantidad: 3, fechaLimite: d(6, 0), estado: .APROBADA, agregadaPor: "Dueño Demo"),

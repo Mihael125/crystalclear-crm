@@ -28,23 +28,38 @@ extension Color {
     static let neutroTexto = Color(claro: 0x334155, oscuro: 0xCBD5E1)
     static let aguaFondo = Color(claro: 0xE0F4F6, oscuro: 0x0B2A2E)
     static let aguaTexto = Color(claro: 0x0E6E78, oscuro: 0x7FD6DE)
+    static let grabando = Color(claro: 0xB42318, oscuro: 0xB42318)
+    static let sombra = Color(claro: 0x0B2B4A, oscuro: 0x000000)
 }
 
 // MARK: - Piezas compartidas
 
+/// En claro flota con una sombra suave; en oscuro la separa un borde fino.
+/// Un `borde` propio (por ejemplo el de alerta) se ve siempre.
 struct Tarjeta<Contenido: View>: View {
     var fondo: Color = .superficie
     var borde: Color = .borde
     @ViewBuilder var contenido: Contenido
+    @Environment(\.colorScheme) private var esquema
+
     var body: some View {
+        let forma = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let oscuro = esquema == .dark
+        let conSombra = !oscuro && fondo == Color.superficie
         contenido
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(fondo, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(borde, lineWidth: 1))
-            .shadow(color: .black.opacity(0.04), radius: 3, y: 1)
+            .background {
+                forma.fill(fondo)
+                    .shadow(color: Color.sombra.opacity(conSombra ? 0.08 : 0), radius: 12, y: 5)
+                    .shadow(color: Color.sombra.opacity(conSombra ? 0.06 : 0), radius: 1.5, y: 1)
+            }
+            .overlay {
+                if oscuro || borde != Color.borde { forma.strokeBorder(borde, lineWidth: 1) }
+            }
     }
 }
 
+/// Dato corto con color de significado. Si no cabe, baja a otra línea en vez de cortarse.
 struct Etiqueta: View {
     let texto: String
     var fondo: Color = .neutroFondo
@@ -55,11 +70,12 @@ struct Etiqueta: View {
         HStack(spacing: 5) {
             if punto { Circle().fill(color).frame(width: 6, height: 6) }
             if let icono { Image(systemName: icono).font(.caption2.weight(.bold)) }
-            Text(texto).font(.caption.weight(.semibold)).lineLimit(1)
+            Text(texto).font(.system(.caption, design: .rounded).weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(color)
-        .padding(.horizontal, 9).padding(.vertical, 4)
-        .background(fondo, in: Capsule())
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(fondo, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
     }
 }
 
@@ -89,19 +105,26 @@ struct Avatar: View {
         let partes = nombre.split(separator: " ").prefix(2)
         return partes.map { String($0.prefix(1)).uppercased() }.joined()
     }
+    private var colores: (UInt32, UInt32, UInt32, UInt32) {
+        let suma: Int = nombre.unicodeScalars.reduce(0) { ($0 &* 31) &+ Int($1.value) }
+        return Self.paleta[Int(suma.magnitude % UInt(Self.paleta.count))]
+    }
     var body: some View {
-        let i = abs(nombre.unicodeScalars.reduce(0) { ($0 &* 31) &+ Int($1.value) }) % Self.paleta.count
-        let p = Self.paleta[i]
+        let p = colores
+        let tinta = Color(claro: p.1, oscuro: p.3)
         ZStack {
             Circle().fill(Color(claro: p.0, oscuro: p.2))
             Text(iniciales.isEmpty ? "?" : iniciales)
                 .font(.system(size: tamano * 0.38, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(claro: p.1, oscuro: p.3))
+                .foregroundStyle(tinta)
             if let foto, let img = UIImage(contentsOfFile: foto.path) {
-                Image(uiImage: img).resizable().scaledToFill().clipShape(Circle())
+                Image(uiImage: img).resizable().scaledToFill()
+                    .frame(width: tamano, height: tamano).clipShape(Circle())
             }
+            Circle().strokeBorder(tinta.opacity(0.14), lineWidth: 1)
         }
         .frame(width: tamano, height: tamano)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(nombre)
     }
 }
@@ -116,7 +139,7 @@ struct MosaicoIcono: View {
             .font(.system(size: tamano * 0.45, weight: .semibold))
             .foregroundStyle(color)
             .frame(width: tamano, height: tamano)
-            .background(fondo, in: RoundedRectangle(cornerRadius: tamano * 0.3, style: .continuous))
+            .background(fondo, in: RoundedRectangle(cornerRadius: tamano * 0.32, style: .continuous))
     }
 }
 
@@ -124,26 +147,54 @@ struct TituloSeccion: View {
     let texto: String
     var icono: String? = nil
     var color: Color = .primary
+    var cuenta: Int? = nil
     var body: some View {
-        HStack(spacing: 6) {
-            if let icono { Image(systemName: icono).font(.subheadline.weight(.semibold)) }
-            Text(texto).font(.headline)
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            if let icono { Image(systemName: icono).font(.subheadline.weight(.semibold)).accessibilityHidden(true) }
+            Text(texto).font(.subtitulo)
+            if let cuenta {
+                Text("\(cuenta)").font(.system(.subheadline, design: .rounded).weight(.semibold))
+                    .monospacedDigit().opacity(0.75)
+            }
         }
         .foregroundStyle(color)
-        .padding(.top, 6)
+        .padding(.top, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
+/// Sin nada que mostrar: el ícono descansa sobre ondas de agua. `titulo` es opcional.
 struct EstadoVacio: View {
     let icono: String
     let texto: String
+    var titulo: String? = nil
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: icono).font(.title2).foregroundStyle(Color.marcaSuaveTexto)
-                .frame(width: 56, height: 56).background(Color.marcaSuave, in: Circle())
+        VStack(spacing: 6) {
+            ZStack {
+                ondas
+                Image(systemName: icono)
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(Color.marcaSuaveTexto)
+                    .frame(width: 60, height: 60)
+                    .background(Color.marcaSuave, in: Circle())
+                    .offset(y: -12)
+            }
+            .frame(width: 180, height: 92)
+            .accessibilityHidden(true)
+            if let titulo { Text(titulo).font(.subtitulo).multilineTextAlignment(.center) }
             Text(texto).font(.subheadline).foregroundStyle(Color.textoSecundario).multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 24)
+        .frame(maxWidth: .infinity).padding(.vertical, 18).padding(.horizontal, 16)
+    }
+
+    private var ondas: some View {
+        ZStack {
+            Ellipse().stroke(Color.marcaTexto.opacity(0.32), lineWidth: 1.5).frame(width: 76, height: 16)
+            Ellipse().stroke(Color.marcaTexto.opacity(0.20), lineWidth: 1.5).frame(width: 122, height: 26)
+            Ellipse().stroke(Color.marcaTexto.opacity(0.10), lineWidth: 1.5).frame(width: 170, height: 36)
+        }
+        .offset(y: 24)
     }
 }
 
@@ -152,49 +203,117 @@ struct FilaDato: View {
     let valor: String
     var icono: String? = nil
     var colorValor: Color = .primary
+    @Environment(\.dynamicTypeSize) private var letra
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            if let icono { Image(systemName: icono).foregroundStyle(Color.textoSecundario).frame(width: 20) }
-            Text(etiqueta).foregroundStyle(Color.textoSecundario)
-            Spacer(minLength: 12)
-            Text(valor.isEmpty ? "—" : valor).fontWeight(.semibold).multilineTextAlignment(.trailing)
-                .foregroundStyle(valor.isEmpty ? Color.textoSecundario : colorValor)
+            if let icono { Image(systemName: icono).foregroundStyle(Color.textoSecundario).frame(width: 20).accessibilityHidden(true) }
+            if letra.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    nombreDato
+                    textoValor.multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+            } else {
+                nombreDato
+                Spacer(minLength: 12)
+                textoValor.multilineTextAlignment(.trailing)
+            }
         }
         .font(.subheadline)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
+    }
+
+    private var nombreDato: some View { Text(etiqueta).foregroundStyle(Color.textoSecundario) }
+
+    private var textoValor: some View {
+        Text(valor.isEmpty ? "—" : valor).fontWeight(.semibold)
+            .foregroundStyle(valor.isEmpty ? Color.textoSecundario : colorValor)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// Botón ancho de dictado (micrófono). Mientras escucha, muestra lo que va entendiendo.
+/// Botón ancho de dictado (micrófono). Mientras escucha, la onda se mueve y se lee lo que va entendiendo.
 struct BotonDictar: View {
     @StateObject private var dictado = Dictado()
+    /// Para que la pantalla espere las últimas palabras antes de guardar.
+    var escuchando: Binding<Bool> = .constant(false)
     let alTexto: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var sinMovimiento
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if dictado.escuchando && !dictado.parcial.isEmpty {
-                Text(dictado.parcial).font(.footnote).foregroundStyle(Color.textoSecundario)
+        VStack(alignment: .leading, spacing: 10) {
+            if dictado.escuchando { oyendo }
+            if let p = dictado.problema {
+                Label(p, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Color.alertaTexto)
             }
-            if let p = dictado.problema { Label(p, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Color.alertaTexto) }
-            Button { dictado.alternar(alTexto) } label: {
-                Label(dictado.escuchando ? "Listo, terminar" : "Dictar", systemImage: dictado.escuchando ? "stop.circle.fill" : "mic.fill")
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 50)
-            }
-            .buttonStyle(.bordered)
-            .tint(dictado.escuchando ? .red : .marca)
+            Button { dictado.alternar(alTexto) } label: { boton }
+                .buttonStyle(AlTocar())
         }
+        .animation(sinMovimiento ? nil : .snappy(duration: 0.28), value: dictado.escuchando)
+        .onChange(of: dictado.escuchando) { _, v in escuchando.wrappedValue = v }
         .onDisappear { dictado.detener() }
+    }
+
+    private var oyendo: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "waveform")
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(Color.marcaTexto)
+                .symbolEffect(.variableColor.iterative, isActive: !sinMovimiento)
+                .accessibilityHidden(true)
+            Text(dictado.parcial.isEmpty ? "Te escucho…" : dictado.parcial)
+                .font(.subheadline)
+                .foregroundStyle(dictado.parcial.isEmpty ? Color.textoSecundario : Color.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .background(Color.marcaSuave, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .transition(.opacity)
+    }
+
+    private var boton: some View {
+        let activo = dictado.escuchando
+        return HStack(spacing: 8) {
+            Image(systemName: activo ? "stop.circle.fill" : "mic.fill")
+                .contentTransition(.symbolEffect(.replace))
+            Text(activo ? "Listo, terminar" : "Dictar")
+        }
+        .font(.body.weight(.semibold))
+        .foregroundStyle(activo ? Color.white : Color.marcaSuaveTexto)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background(activo ? Color.grabando : Color.marcaSuave, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .contentShape(Rectangle())
     }
 }
 
+/// La acción principal de la pantalla. Desactivado se ve neutro; con `ocupado` conserva su color.
 struct BotonPrincipal: ButtonStyle {
     var color: Color = .marca
+    var ocupado = false
+    @Environment(\.isEnabled) private var activo
+    @Environment(\.colorScheme) private var esquema
+    @Environment(\.accessibilityReduceMotion) private var sinMovimiento
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold))
-            .foregroundStyle(.white)
+        let encendido = activo || ocupado
+        let forma = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let sombra: Double = encendido && esquema == .light && !configuration.isPressed ? 0.28 : 0
+        return configuration.label
+            .font(.system(.body, design: .rounded).weight(.semibold))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(encendido ? Color.white : Color.textoSecundario)
+            .padding(.horizontal, 16).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(color.opacity(configuration.isPressed ? 0.8 : 1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background {
+                forma.fill(encendido ? color : Color.neutroFondo)
+                    .shadow(color: color.opacity(sombra), radius: 10, y: 5)
+            }
+            .overlay { forma.fill(Color.black.opacity(configuration.isPressed ? 0.14 : 0)) }
+            .scaleEffect(configuration.isPressed && !sinMovimiento ? 0.98 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
 
@@ -207,35 +326,49 @@ struct Chip: View {
         Button(action: accion) {
             HStack(spacing: 6) {
                 if seleccionado { Image(systemName: "checkmark").font(.caption.weight(.bold)) }
-                else if let icono { Image(systemName: icono).font(.caption) }
-                Text(texto).font(.subheadline.weight(.medium))
+                else if let icono { Image(systemName: icono).font(.caption.weight(.semibold)).foregroundStyle(Color.marcaTexto) }
+                Text(texto).font(.system(.subheadline, design: .rounded).weight(.medium))
             }
-            .padding(.horizontal, 12).frame(minHeight: 40)
-            .foregroundStyle(seleccionado ? Color.marcaSuaveTexto : .primary)
-            .background(seleccionado ? Color.marcaSuave : Color.superficie, in: Capsule())
-            .overlay(Capsule().stroke(seleccionado ? Color.marca : Color.borde, lineWidth: seleccionado ? 1.5 : 1))
+            .padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 44)
+            .foregroundStyle(seleccionado ? Color.white : Color.primary)
+            .background(seleccionado ? Color.marca : Color.superficie, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(seleccionado ? Color.clear : Color.borde, lineWidth: 1)
+            }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AlTocar())
+        .accessibilityAddTraits(seleccionado ? .isSelected : [])
     }
 }
 
-/// Acomoda chips en varias líneas.
+/// Acomoda chips en varias líneas. Uno más ancho que la pantalla se parte en renglones.
 struct FilaFluida: Layout {
     var espacio: CGFloat = 8
+
+    private func medida(_ v: LayoutSubview, _ ancho: CGFloat) -> CGSize {
+        let libre = v.sizeThatFits(.unspecified)
+        if libre.width <= ancho { return libre }
+        return v.sizeThatFits(ProposedViewSize(width: ancho, height: nil))
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let ancho = proposal.width ?? .infinity
-        var x: CGFloat = 0, y: CGFloat = 0, alto: CGFloat = 0
+        var x: CGFloat = 0, y: CGFloat = 0, alto: CGFloat = 0, mayor: CGFloat = 0
         for v in subviews {
-            let t = v.sizeThatFits(.unspecified)
+            let t = medida(v, ancho)
             if x + t.width > ancho, x > 0 { x = 0; y += alto + espacio; alto = 0 }
+            mayor = max(mayor, x + t.width)
             x += t.width + espacio; alto = max(alto, t.height)
         }
-        return CGSize(width: ancho == .infinity ? x : ancho, height: y + alto)
+        return CGSize(width: ancho == .infinity ? mayor : ancho, height: y + alto)
     }
+
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, alto: CGFloat = 0
         for v in subviews {
-            let t = v.sizeThatFits(.unspecified)
+            let t = medida(v, bounds.width)
             if x + t.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += alto + espacio; alto = 0 }
             v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(t))
             x += t.width + espacio; alto = max(alto, t.height)

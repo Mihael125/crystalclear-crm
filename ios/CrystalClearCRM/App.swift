@@ -6,18 +6,27 @@ import UserNotifications
 
 final class Delegado: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ app: UIApplication, didFinishLaunchingWithOptions opciones: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        if FirebaseApp.app() == nil { FirebaseApp.configure() }
+        Self.prepararFirebase()
         UNUserNotificationCenter.current().delegate = self
         return true
     }
-    // Mostrar el aviso aunque la app esté abierta.
-    func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+    /// Sin GoogleService-Info.plist, Firebase cierra la app al abrirla; mejor que se vea el mensaje en la entrada.
+    nonisolated static func prepararFirebase() {
+        guard FirebaseApp.app() == nil, Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil else { return }
+        FirebaseApp.configure()
     }
-    func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
-        if let id = r.notification.request.content.userInfo["clienteId"] as? String {
-            await MainActor.run { Navegacion.compartida.abrirCliente = id }
+    // Mostrar el aviso aunque la app esté abierta.
+    // Con respuesta directa y no "async": la forma async contesta fuera del hilo principal, y eso puede cerrar la app al tocar un aviso.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if let id = response.notification.request.content.userInfo["clienteId"] as? String {
+            Task { @MainActor in Navegacion.compartida.abrirCliente = id }
         }
+        completionHandler()
     }
 }
 
@@ -35,7 +44,7 @@ struct CrystalClearApp: App {
     @StateObject private var nav = Navegacion.compartida
 
     // Firebase tiene que estar listo antes de crear el Repositorio.
-    init() { if FirebaseApp.app() == nil { FirebaseApp.configure() } }
+    init() { Delegado.prepararFirebase() }
 
     var body: some Scene {
         WindowGroup {
@@ -52,7 +61,7 @@ struct CrystalClearApp: App {
 struct RaizView: View {
     @EnvironmentObject var repo: Repositorio
     enum Fase { case cargando, login, intro, app }
-    @State private var fase: Fase = Auth.auth().currentUser != nil ? .cargando : .login
+    @State private var fase: Fase = FirebaseApp.app() != nil && Auth.auth().currentUser != nil ? .cargando : .login
     @State private var cargando = false
     @State private var error: String?
     @Environment(\.scenePhase) private var escena
@@ -67,7 +76,7 @@ struct RaizView: View {
         #endif
     }
 
-    private var contenido: some View {
+    @MainActor private var contenido: some View {
         Group {
             switch fase {
             case .cargando, .login:
@@ -79,33 +88,46 @@ struct RaizView: View {
                     }
                 }
             case .intro:
-                IntroView(nombre: repo.usuarioActual.nombre) { withAnimation { fase = .app } }
-            case .app:
-                PrincipalView {
-                    repo.desconectar()
-                    LoginGoogle.salir()
-                    fase = .login
+                IntroView(nombre: repo.usuarioActual.nombre) {
+                    // Si se cerró la sesión durante la animación, no se entra.
+                    if fase == .intro && repo.sesionId != nil { withAnimation { fase = .app } }
                 }
+            case .app:
+                PrincipalView { cerrarSesion() }
             }
         }
         .task { if fase == .cargando { await conectar() } }
         // Al volver a la app, los avisos se ponen al día.
-        .onChange(of: escena) { _, nueva in if nueva == .active { repo.sincronizarAvisos() } }
+        .onChange(of: escena) { _, nueva in if nueva == .active { repo.alVolver() } }
+        // El Dueño quitó el acceso con la app abierta.
+        .onChange(of: repo.accesoPerdido) { _, correo in
+            guard let correo else { return }
+            cerrarSesion()
+            error = "Tu correo \(correo) ya no tiene acceso. Pídele al Dueño que te lo dé otra vez en Más → Equipo."
+        }
         .alert("No se guardó el cambio", isPresented: Binding(get: { repo.problema != nil }, set: { if !$0 { repo.problema = nil } })) {
             Button("Entendido", role: .cancel) {}
         } message: { Text(repo.problema ?? "") }
     }
 
-    private func conectar() async {
+    @MainActor private func cerrarSesion() {
+        repo.desconectar()
+        LoginGoogle.salir()
+        Navegacion.compartida.abrirCliente = nil
+        error = nil
+        fase = .login
+    }
+
+    @MainActor private func conectar() async {
         switch await repo.conectar() {
         case .dentro:
             error = nil
-            Avisos.pedirPermiso()
+            Avisos.pedirPermiso { [repo] in repo.sincronizarAvisos() }
             fase = .intro
         case .sinAcceso(let correo):
-            LoginGoogle.salir()
+            // También quita los avisos que quedaron de cuando sí tenía acceso.
+            cerrarSesion()
             error = "El correo \(correo) no está en el equipo. Pídele al Dueño que te agregue en Más → Equipo."
-            fase = .login
         case .error(let m):
             error = m
             fase = .login
@@ -128,6 +150,8 @@ struct DemoView: View {
                 case "editar": NavigationStack { EditarClienteView(cliente: repo.cliente("1")!) }
                 case "registrar": NavigationStack { RegistrarView(clienteId: "1") }
                 case "rapido": NavigationStack { AgregarRapidoView(textoInicial: "Roberto Salinas 832 555 0187, vive en 12345 Oak Hill Dr Tomball TX 77375, quiere ósmosis") }
+                case "captura": NavigationStack { AgregarRapidoView(capturaInicial: CommandLine.arguments.last.map { URL(fileURLWithPath: $0) }) }
+                case "intro": IntroView(nombre: "Mihael") {}
                 case "clientes": PrincipalView(alCerrarSesion: {}, pestanaInicial: 1)
                 case "compras": PrincipalView(alCerrarSesion: {}, pestanaInicial: 2)
                 case "lista": PrincipalView(alCerrarSesion: {}, pestanaInicial: 3)
@@ -136,7 +160,7 @@ struct DemoView: View {
                 }
             } else { Color.fondoApp }
         }
-        .onAppear { repo.cargarDemo(); listo = true }
+        .onAppear { repo.cargarDemo(vacio: pantalla == "vacio"); listo = true }
     }
 }
 #endif

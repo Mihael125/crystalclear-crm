@@ -15,7 +15,7 @@ enum Seguimiento {
         var fecha = cal.startOfDay(for: desde)
         var faltan = dias
         while faltan > 0 {
-            fecha = cal.date(byAdding: .day, value: 1, to: fecha)!
+            fecha = cal.date(byAdding: .day, value: 1, to: fecha) ?? fecha.addingTimeInterval(86_400)
             let dia = cal.component(.weekday, from: fecha) // 1 = domingo, 7 = sábado
             if dia != 1 && dia != 7 { faltan -= 1 }
         }
@@ -23,7 +23,7 @@ enum Seguimiento {
     }
 
     static func a(_ dia: Date, hora: Int, minuto: Int = 0) -> Date {
-        Fechas.calendario.date(bySettingHour: hora, minute: minuto, second: 0, of: dia)!
+        Fechas.calendario.date(bySettingHour: hora, minute: minuto, second: 0, of: dia) ?? dia
     }
 
     private static func horaContraria(_ ahora: Date) -> Int {
@@ -90,26 +90,40 @@ struct GrupoProveedor: Identifiable {
 }
 
 enum ListaCompra {
+    /// Lo aprobado nunca desaparece de la lista: si el sistema o el proveedor ya no existen, sale en "Sin proveedor".
     static func armar(compras: [Compra], sistemas: [Sistema], proveedores: [Proveedor], clientes: [Cliente]) -> [GrupoProveedor] {
-        let sistemaPorId = Dictionary(uniqueKeysWithValues: sistemas.map { ($0.id, $0) })
-        let proveedorPorId = Dictionary(uniqueKeysWithValues: proveedores.map { ($0.id, $0) })
-        let clientePorId = Dictionary(uniqueKeysWithValues: clientes.map { ($0.id, $0) })
-        let aprobadas = compras.filter { $0.estado == .APROBADA && sistemaPorId[$0.sistemaId] != nil }
-        let porProveedor = Dictionary(grouping: aprobadas) { sistemaPorId[$0.sistemaId]!.proveedorId }
-        return porProveedor.compactMap { (provId, delProveedor) -> GrupoProveedor? in
-            guard let prov = proveedorPorId[provId] else { return nil }
-            let lineas = Dictionary(grouping: delProveedor) { $0.sistemaId }.map { (sid, mismas) in
-                LineaLista(
-                    sistema: sistemaPorId[sid]!,
-                    cantidad: mismas.reduce(0) { $0 + $1.cantidad },
-                    clientes: mismas.compactMap { $0.clienteId.flatMap { clientePorId[$0] } },
-                    paraInventario: mismas.contains { $0.clienteId == nil },
-                    fechaLimite: mismas.map(\.fechaLimite).min()!,
-                    compras: mismas
-                )
-            }.sorted { $0.fechaLimite < $1.fechaLimite }
-            return GrupoProveedor(proveedor: prov, lineas: lineas)
-        }.sorted { ($0.lineas.first?.fechaLimite ?? .distantFuture) < ($1.lineas.first?.fechaLimite ?? .distantFuture) }
+        // Al abrir la app el catálogo puede llegar después que las compras.
+        guard !sistemas.isEmpty, !proveedores.isEmpty else { return [] }
+        let sistemaPorId = Dictionary(sistemas.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let proveedorPorId = Dictionary(proveedores.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let clientePorId = Dictionary(clientes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let sinProveedor = Proveedor(id: "", nombre: "Sin proveedor")
+        func sistema(_ id: String) -> Sistema {
+            sistemaPorId[id] ?? Sistema(id: id, nombre: "Sistema que ya no está en el catálogo", proveedorId: "")
+        }
+        func proveedor(_ k: Compra) -> String {
+            let id = sistema(k.sistemaId).proveedorId
+            return proveedorPorId[id] == nil ? "" : id
+        }
+        let aprobadas = compras.filter { $0.estado == .APROBADA }
+        let porProveedor: [String: [Compra]] = Dictionary(grouping: aprobadas, by: proveedor)
+        var grupos: [GrupoProveedor] = []
+        for (provId, delProveedor) in porProveedor {
+            var lineas: [LineaLista] = []
+            for (sid, mismas) in Dictionary(grouping: delProveedor, by: { $0.sistemaId }) {
+                guard let vence = mismas.map(\.fechaLimite).min() else { continue }
+                let suyos: [Cliente] = mismas.compactMap { k in k.clienteId.flatMap { clientePorId[$0] } }
+                // La compra de un cliente que se eliminó queda para inventario.
+                let inventario = mismas.contains { k in k.clienteId.flatMap { clientePorId[$0] } == nil }
+                lineas.append(LineaLista(sistema: sistema(sid), cantidad: mismas.reduce(0) { $0 + $1.cantidad },
+                                         clientes: suyos, paraInventario: inventario, fechaLimite: vence, compras: mismas))
+            }
+            lineas.sort { ($0.fechaLimite, $0.sistema.nombre, $0.id) < ($1.fechaLimite, $1.sistema.nombre, $1.id) }
+            grupos.append(GrupoProveedor(proveedor: proveedorPorId[provId] ?? sinProveedor, lineas: lineas))
+        }
+        return grupos.sorted {
+            ($0.lineas.first?.fechaLimite ?? .distantFuture, $0.proveedor.nombre) < ($1.lineas.first?.fechaLimite ?? .distantFuture, $1.proveedor.nombre)
+        }
     }
 }
 
@@ -117,7 +131,7 @@ enum ListaCompra {
 
 enum Organizador {
     static func normalizar(_ t: String) -> String {
-        t.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current).lowercased()
+        t.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es")).lowercased()
     }
     static func palabras(_ t: String) -> [String] {
         normalizar(t).components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
@@ -138,68 +152,146 @@ enum Organizador {
     private static var patronCiudades: String {
         ciudadesZona.sorted { $0.count > $1.count }.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
     }
-    private static let reTelefono = try! NSRegularExpression(pattern: #"(\+?1[\s.-]?)?\(?(\d{3})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})"#)
-    private static let reDireccion = try! NSRegularExpression(
-        pattern: #"\b\d{1,6}\s+(?:[NSEW]\.?\s+|North\s+|South\s+|East\s+|West\s+)?(?:[A-Za-zÀ-ÿ0-9'.-]+\s+){0,4}"# + sufijosCalle +
-            #"\b\.?(?:,?\s*(?:Apt|Apartment|Unit|Suite|Ste|#)\.?\s*#?\s*[A-Za-z0-9-]+)?"#, options: [.caseInsensitive])
-    private static let reCola = try! NSRegularExpression(
-        pattern: #"^\s*,?\s*(?:("# + patronCiudades + #")\b)?\s*,?\s*(?:(?:TX|Texas)\b\.?)?\s*,?\s*(\d{5})?(?:-\d{4})?"#, options: [.caseInsensitive])
-    private static let reCiudad = try! NSRegularExpression(pattern: #"\b("# + patronCiudades + #")\b"#, options: [.caseInsensitive])
-    private static let reCorreo = try! NSRegularExpression(pattern: #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#)
+    // Palabras que no van dentro del nombre de una calle: "2 filtros para el Dr. Ruiz" no es una dirección.
+    private static let noCalle = "(?!(?:para|por|con|que|quiere|quieren|vive|viven|en|es|su|sus|tiene|tienen|y|sistemas?|filtros?|suavizador(?:es)?|hijos?|personas?|a[ñn]os?|llamar\\w*|tel|telefono|teléfono|cel|celular|casas?|am|pm|a|p)\\b)"
+    private static let palabraCalle = "[A-Za-zÀ-ÿ0-9'’.-]+"
+    private static let esp = "[ \\t\\u00A0]+"
+    private static let numeroCasa = #"(?<![\d.,:$-])\b\d{1,6}"#
+    private static let rumbo = "(?:(?:[NSEW]\\.?|North|South|East|West)[ \\t\\u00A0]+)?"
+    private static let rumboFinal = "(?:[ \\t\\u00A0]+(?-i:NE|NW|SE|SW|N|S|E|W)\\b)?"
+    private static let unidad = #"(?:,?[ \t]*(?:(?:Apt|Apartment|Apartamento|Departamento|Depto|Unit|Suite|Ste)\b\.?[ \t]*#?|#)[ \t]*[A-Za-z0-9-]+)?"#
+
+    private static func expresion(_ patron: String) -> NSRegularExpression {
+        do { return try NSRegularExpression(pattern: patron, options: [.caseInsensitive]) }
+        catch { preconditionFailure("Patrón mal escrito: \(patron)") }
+    }
+    private static let reTelefono = expresion(#"(?<!\d)(?:\+?1[\s.–-]{0,3})?\(?([2-9]\d{2})\)?[\s.–-]{0,3}(\d{3})[\s.–-]{0,3}(\d{4})(?!\d)"#)
+    private static let reCorreo = expresion(#"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#)
+    private static let reTitulo = expresion(#"\b(sra?|srta|dra?|ing|lic)\."#)
+    /// "28000 FM 2978 Rd", "21500 State Highway 249": el número de la carretera es parte de la calle.
+    private static let reCarretera = expresion(numeroCasa + esp + rumbo
+        + #"(?:F\.?[ ]?M\.?|State[ ]+(?:Highway|Hwy|Loop)|SH|US|Highway|Hwy|County[ ]+(?:Road|Rd)|CR|Interstate|IH?|Loop)[ -]*\d{1,4}\b(?:[ ]+(?:Road|Rd)\b\.?)?"# + rumboFinal + unidad)
+    private static let reDireccion = expresion(numeroCasa + esp + rumbo + "(?:" + noCalle + palabraCalle + esp + "){1,5}" + sufijosCalle + #"\b\.?"# + rumboFinal + unidad)
+    /// Sin "St" ni "Dr", pero con la ciudad después: "12345 Oak Hill, Tomball".
+    private static let reAntesDeCiudad = expresion(#"(?<![\d.,:$-])\b\d{3,6}"# + "(?:" + esp + noCalle + palabraCalle + "){1,4}"
+        + #"(?=[ \t]*[,\n]?[ \t]*(?:(?:en|in)[ \t]+)?(?:"# + patronCiudades + #")\b)"#)
+    /// Sin "St" ni ciudad, pero dicho como dirección: "vive en 12345 Oak Hill".
+    private static let reViveEn = expresion(#"(?:\bviven? en(?: el| la)?|\bdirecci[oó]n(?: es)?:?|\bdomicilio:?)[ \t]+(\d{2,6}(?:"# + esp + noCalle + palabraCalle + #"){1,4})(?=[ \t]*(?:[,.;|\n]|$))"#)
+    private static let reCalle = expresion(#"\b(?:calle|avenida)"# + "(?:" + esp + noCalle + palabraCalle + "){1,4}?" + esp + #"(?:(?:n[uú]mero|no\.?)[ ]+|#[ ]*)?\d{1,6}\b"#)
+    /// Lo que sigue a la calle: ciudad (de la zona, o cualquiera si después dice TX), estado y código postal.
+    private static let reCola = expresion(#"^[\s,.]*(?:(?:en|in)\s+)?(?:("# + patronCiudades + #")\b|((?:"# + noCalle + #"[A-Za-zÀ-ÿ'’-]+[ ]+){0,2}"# + noCalle
+        + #"(?!(?:TX|Texas|Tejas)\b)[A-Za-zÀ-ÿ'’-]+)(?=[\s,]+(?:TX|Texas|Tejas)\b))?[\s,]*(?:(?:TX|Texas|Tejas)\b\.?)?[\s,]*(?:(\d{5})(?!\d)(?:-\d{4})?)?"#)
+    private static let reEnCiudad = expresion(#"\b(?:en|in|ciudad:?|city:?)\s+("# + patronCiudades + #")\b"#)
+    private static let reCiudad = expresion(#"\b("# + patronCiudades + #")\b"#)
+    private static let reSeLlama = expresion(#"\b(?:se llama|me llamo|nombre(?: es)?\s*:?|soy)\s+([^,.;|\n\d]+)"#)
+
+    private static func todo(_ t: String) -> NSRange { NSRange(location: 0, length: (t as NSString).length) }
+    private static func tapar(_ r: NSRange, en t: String) -> String {
+        (t as NSString).replacingCharacters(in: r, with: String(repeating: "|", count: r.length))
+    }
+    /// Tapa sin mover de lugar lo demás: las posiciones siguen siendo las del texto original.
+    private static func tapar(_ re: NSRegularExpression, en t: String) -> String {
+        re.matches(in: t, range: todo(t)).reduce(t) { tapar($1.range, en: $0) }
+    }
+    private static func grupo(_ m: NSTextCheckingResult, _ i: Int, _ t: String) -> String {
+        m.range(at: i).location == NSNotFound ? "" : (t as NSString).substring(with: m.range(at: i))
+    }
+    private static func direccion(en t: String) -> NSRange? {
+        for re in [reCarretera, reDireccion, reAntesDeCiudad] {
+            if let m = re.firstMatch(in: t, range: todo(t)) { return m.range }
+        }
+        if let m = reViveEn.firstMatch(in: t, range: todo(t)) { return m.range(at: 1) }
+        return reCalle.firstMatch(in: t, range: todo(t))?.range
+    }
 
     /// Cliente rápido: saca teléfono, dirección, ciudad, correo, nombre y "lo refirió X".
     static func cliente(_ texto: String) -> Cliente {
-        let ns = texto as NSString
-        let todo = NSRange(location: 0, length: ns.length)
-        var telefono = ""
-        var resto = texto
-        let tel = reTelefono.firstMatch(in: texto, range: todo)
-        if let tel {
-            telefono = "(\(ns.substring(with: tel.range(at: 2)))) \(ns.substring(with: tel.range(at: 3)))-\(ns.substring(with: tel.range(at: 4)))"
-            resto = ns.replacingCharacters(in: tel.range, with: String(repeating: " ", count: tel.range.length))
+        // Primero el correo: "juan8325550187@gmail.com" no trae un teléfono.
+        let correo = reCorreo.firstMatch(in: texto, range: todo(texto)).map { grupo($0, 0, texto) } ?? ""
+        var resto = tapar(reCorreo, en: texto)
+        // "Sr. Roberto": el punto no termina la frase.
+        for m in reTitulo.matches(in: resto, range: todo(resto)) {
+            resto = (resto as NSString).replacingCharacters(in: NSRange(location: m.range.location + m.range.length - 1, length: 1), with: " ")
         }
-        let nr = resto as NSString
-        var direccion = "", ciudad = "", zip = ""
-        let dir = reDireccion.firstMatch(in: resto, range: NSRange(location: 0, length: nr.length))
-        if let dir {
-            direccion = nr.substring(with: dir.range).trimmingCharacters(in: CharacterSet(charactersIn: " ,."))
-            let desde = dir.range.location + dir.range.length
-            if let c = reCola.firstMatch(in: resto, range: NSRange(location: desde, length: nr.length - desde)) {
-                if c.range(at: 1).location != NSNotFound { ciudad = nr.substring(with: c.range(at: 1)) }
-                if c.range(at: 2).location != NSNotFound { zip = nr.substring(with: c.range(at: 2)) }
-            }
-        }
-        if ciudad.isEmpty, let c = reCiudad.firstMatch(in: resto, range: NSRange(location: 0, length: nr.length)) {
-            ciudad = nr.substring(with: c.range(at: 1))
-        }
-        if let oficial = ciudadesZona.first(where: { $0.lowercased() == ciudad.lowercased() }) { ciudad = oficial }
-        if !zip.isEmpty { ciudad = ciudad.isEmpty ? "TX \(zip)" : "\(ciudad), TX \(zip)" }
-        let correo = reCorreo.firstMatch(in: texto, range: todo).map { ns.substring(with: $0.range) } ?? ""
+        let telefono = reTelefono.firstMatch(in: resto, range: todo(resto)).map { "(\(grupo($0, 1, resto))) \(grupo($0, 2, resto))-\(grupo($0, 3, resto))" } ?? ""
+        resto = tapar(reTelefono, en: resto)
 
-        // El nombre son las primeras palabras, antes de cualquier número, teléfono, correo o dirección.
-        var corte = ns.length
-        if !correo.isEmpty { corte = min(corte, ns.range(of: correo).location) }
-        if let tel { corte = min(corte, tel.range.location) }
-        if let dir { corte = min(corte, dir.range.location) }
-        let digito = ns.rangeOfCharacter(from: .decimalDigits)
-        if digito.location != NSNotFound { corte = min(corte, digito.location) }
-        let inicio = ns.substring(to: corte)
-        let primero = inicio.split(whereSeparator: { ",.\n".contains($0) }).first.map(String.init) ?? inicio
-        let nombre = nombreLimpio(primero)
+        var calle = "", ciudad = "", zip = ""
+        func leerCola(desde: Int) {
+            guard let c = reCola.firstMatch(in: resto, range: NSRange(location: desde, length: (resto as NSString).length - desde)) else { return }
+            ciudad = grupo(c, 1, resto).isEmpty ? grupo(c, 2, resto) : grupo(c, 1, resto)
+            zip = grupo(c, 3, resto)
+            if c.range.length > 0 && !(ciudad + zip).isEmpty { resto = tapar(c.range, en: resto) }
+        }
+        if let r = direccion(en: resto) {
+            calle = (resto as NSString).substring(with: r).trimmingCharacters(in: CharacterSet(charactersIn: " ,."))
+            leerCola(desde: r.location + r.length)
+            resto = tapar(r, en: resto)
+        }
 
         var referido = ""
         let re = #"(?:[Rr]efiri[oó]|[Rr]eferid[oa] (?:por|de)|[Rr]ecomend[oó]|[Rr]ecomendad[oa] (?:por|de))\s+((?:mi |su |el |la )?[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?)"#
-        if let m = try? NSRegularExpression(pattern: re).firstMatch(in: texto, range: todo) { referido = ns.substring(with: m.range(at: 1)) }
+        if let m = try? NSRegularExpression(pattern: re).firstMatch(in: resto, range: todo(resto)) { referido = grupo(m, 1, resto) }
+
+        var nombre = sacarNombre(resto)
+        if ciudad.isEmpty {
+            // "Roberto Salinas Tomball": la ciudad quedó pegada al nombre. "Katy López" sí es un nombre.
+            for c in ciudadesZona where nombre.lowercased().hasSuffix(" " + c.lowercased()) {
+                let antes = String(nombre.dropLast(c.count + 1))
+                if antes.contains(" ") { nombre = antes; break }
+            }
+            var busca = resto
+            for n in [nombre, referido] where !n.isEmpty {
+                let r = (busca as NSString).range(of: n, options: .caseInsensitive)
+                if r.location != NSNotFound { busca = tapar(r, en: busca) }
+            }
+            if let m = reEnCiudad.firstMatch(in: busca, range: todo(busca)) ?? reCiudad.firstMatch(in: busca, range: todo(busca)) {
+                leerCola(desde: m.range(at: 1).location)
+            }
+        }
+        if let oficial = ciudadesZona.first(where: { $0.lowercased() == ciudad.lowercased() }) { ciudad = oficial }
+        if !zip.isEmpty { ciudad = ciudad.isEmpty ? "TX \(zip)" : "\(ciudad), TX \(zip)" }
+
         return Cliente(id: UUID().uuidString, nombre: nombre, telefono: telefono, correo: correo,
-                       direccion: direccion, ciudad: ciudad,
+                       direccion: calle, ciudad: ciudad,
                        origen: referido.isEmpty ? origen(texto) : "Referido", referidoPor: referido,
                        sistemaInteres: interes(texto),
                        notas: texto.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    private static let palabrasRelleno: Set<String> = ["cliente", "nuevo", "nueva", "nombre", "se", "llama", "es", "el", "la", "senor", "senora", "sr", "sra", "agrega", "agregar", "apunta"]
-    private static let palabrasCorte: Set<String> = ["vive", "viven", "tel", "telefono", "celular", "numero", "direccion", "domicilio", "correo", "email",
-        "quiere", "quieren", "necesita", "esta", "en", "lo", "le", "me", "con", "su", "que", "referido", "referida", "recomendado", "recomendada", "interesado", "interesada", "busca", "llamar", "llamarle"]
+    /// `t` ya trae tapados con "|" el correo, los teléfonos y la dirección.
+    private static func sacarNombre(_ t: String) -> String {
+        func partes(_ s: String) -> [String] { s.split(whereSeparator: { ",.;|\n".contains($0) }).map(String.init) }
+        // Normalmente son las primeras palabras, antes de cualquier dato.
+        let inicio = String(t.prefix { $0 != "|" && !("0"..."9").contains($0) })
+        for p in partes(inicio) {
+            let n = nombreLimpio(p)
+            if !n.isEmpty { return n }
+        }
+        if let m = reSeLlama.firstMatch(in: t, range: todo(t)) {
+            let n = nombreLimpio(grupo(m, 1, t))
+            if !n.isEmpty { return n }
+        }
+        // Empezó por el teléfono: "832 555 0187 Roberto Salinas". Solo cuenta si viene con mayúsculas.
+        let sinNumeros: [Character] = t.map { ("0"..."9").contains($0) ? "|" : $0 }
+        for (i, p) in partes(String(sinNumeros)).filter({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }).enumerated() {
+            let n = nombreLimpio(p)
+            let fuertes = n.split(separator: " ").map(String.init).filter { !particulas.contains(normalizar($0)) }
+            guard !fuertes.isEmpty, i == 0 || fuertes.count >= 2, fuertes.allSatisfy({ p.contains($0) }),
+                  origen(p).isEmpty, interes(p).isEmpty,
+                  !ciudadesZona.contains(where: { normalizar($0) == normalizar(n) }) else { continue }
+            return n
+        }
+        return ""
+    }
+
+    private static let palabrasRelleno: Set<String> = ["cliente", "nuevo", "nueva", "nombre", "se", "llama", "llamo", "es", "el", "la", "senor", "senora", "sr", "sra", "srta",
+        "agrega", "agregar", "apunta", "anota", "hola", "soy", "mi", "buenas", "buenos", "dias", "tardes", "noches", "hable", "con", "llamar", "llamarle", "a", "al", "prospecto", "contacto"]
+    private static let palabrasCorte: Set<String> = ["vive", "viven", "tel", "telefono", "cel", "celular", "movil", "numero", "direccion", "domicilio", "calle", "correo", "email", "whatsapp",
+        "quiere", "quieren", "necesita", "necesitan", "esta", "en", "lo", "le", "me", "con", "su", "que", "referido", "referida", "recomendado", "recomendada", "interesado", "interesada",
+        "interesados", "busca", "cita", "tiene", "tienen", "pidio", "pide", "dice", "llego", "por", "para", "llamo", "llamar", "llamarle", "llamarlo", "llamarla", "llamarles", "llamenle", "llamale",
+        "llamen", "hablarle", "marcarle", "hoy", "manana", "pasado", "proxima", "domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado",
+        "facebook", "instagram", "google", "tiktok"]
     private static let particulas: Set<String> = ["de", "del", "la", "las", "los", "y"]
 
     /// Quita "cliente nuevo", "se llama"… y se detiene en palabras como "vive" o "teléfono".
@@ -207,7 +299,7 @@ enum Organizador {
         var salida: [String] = []
         for p in t.split(whereSeparator: { $0 == " " || $0 == ":" }).map(String.init) {
             let n = normalizar(p).trimmingCharacters(in: .punctuationCharacters)
-            if salida.isEmpty && palabrasRelleno.contains(n) { continue }
+            if !n.contains(where: { $0.isLetter }) || (salida.isEmpty && palabrasRelleno.contains(n)) { continue }
             if palabrasCorte.contains(n) || salida.count == 5 { break }
             if !salida.isEmpty, !particulas.contains(n), salida.filter({ !particulas.contains(normalizar($0)) }).count == 3 { break }
             salida.append(particulas.contains(n) && !salida.isEmpty ? p.lowercased() : p == p.lowercased() ? p.capitalizedPrimera : p)
@@ -232,25 +324,65 @@ enum Organizador {
         return ""
     }
 
+    private static func cambiar(_ t: String, _ patron: String, _ por: String) -> String {
+        t.replacingOccurrences(of: patron, with: por, options: .regularExpression)
+    }
+    private static let partesDelDia = #"\b(?:de|por|en) la (manana|tarde|noche)\b"#
+
+    /// El día de la semana que se dijo: primero el de "para el viernes", si no, el primero que salga.
+    private static func diaSemana(_ palabras: [String]) -> Int? {
+        var primero: Int?
+        for (i, p) in palabras.enumerated() {
+            guard let n = diasSemana[p] else { continue }
+            if palabras[max(0, i - 3)..<i].contains("para") { return n }
+            primero = primero ?? n
+        }
+        return primero
+    }
+
     /// "llamarle el martes a las 3" → esa fecha. nil si el texto no dice cuándo llamar.
     static func fechaLlamada(_ texto: String, ahora: Date = Date()) -> Date? {
         var t = normalizar(texto).replacingOccurrences(of: "\n", with: ". ")
+        // "8 p. m." y "6.30" llevan puntos que no terminan la frase.
+        t = cambiar(t, #"(\d)\s*([ap])\s?\.?\s?m\b\.?"#, "$1 $2m")
+        t = cambiar(t, #"\b(a las? \d{1,2})\.(\d{2})\b"#, "$1:$2")
+        for (nombre, n) in numeros where n <= 12 { t = cambiar(t, #"\b(a las?) "# + nombre + #"\b"#, "$1 \(n)") }
         guard let r = t.range(of: #"\b(llamar(le|lo|la|les)?|llamenle|llamale|llamen|hablarle|marcarle)\b[^.]*"#, options: .regularExpression) else { return nil }
-        t = String(t[r])
+        let despues = momento(String(t[r]), ahora)
+        if despues.dia != nil { return despues.fecha }
+        // "mañana llamarle a las 3": el día se dijo antes, en la misma frase.
+        let antes = t[..<r.lowerBound].split(omittingEmptySubsequences: false, whereSeparator: { ",.;".contains($0) }).last.map(String.init) ?? ""
+        return momento(antes + " " + String(t[r]), ahora).fecha
+    }
+
+    private static func momento(_ original: String, _ ahora: Date) -> (dia: Date?, fecha: Date?) {
+        var t = original
         var hora = 10, minuto = 0
-        let ns = t as NSString
-        let reHora = try! NSRegularExpression(pattern: #"a las? (\d{1,2})(?::(\d{2}))?(?:\s*(?:y media))?\s*(de la manana|de la tarde|de la noche|am\b|pm\b)?"#)
-        if let m = reHora.firstMatch(in: t, range: NSRange(location: 0, length: ns.length)), let h = Int(ns.substring(with: m.range(at: 1))), h <= 23 {
+        var parte = "", conHora = false
+        for patron in [#"\ba las? (\d{1,2})(?::(\d{2}))?(?:\s*y (media|cuarto))?\s*((?:de|por|en) la (?:manana|tarde|noche)|am\b|pm\b)?"#,
+                       #"\b(\d{1,2})(?::(\d{2}))?(?:\s*y (media|cuarto))?\s*(am|pm)\b"#] {
+            guard let m = expresion(patron).firstMatch(in: t, range: todo(t)), let h = Int(grupo(m, 1, t)), h <= 23 else { continue }
             hora = h
-            if m.range(at: 2).location != NSNotFound { minuto = min(59, Int(ns.substring(with: m.range(at: 2))) ?? 0) }
-            if ns.substring(with: m.range).contains("y media") { minuto = 30 }
-            let parte = m.range(at: 3).location == NSNotFound ? "" : ns.substring(with: m.range(at: 3))
-            let deTarde = parte.contains("tarde") || parte.contains("noche") || parte.hasPrefix("p")
-            let deManana = parte.contains("manana") || parte.hasPrefix("a")
-            if hora < 12 && (deTarde || (!deManana && hora < 8)) { hora += 12 }
-            t = ns.replacingCharacters(in: m.range, with: " ")
+            conHora = true
+            minuto = min(59, Int(grupo(m, 2, t)) ?? 0)
+            if grupo(m, 3, t) == "media" { minuto = 30 }
+            if grupo(m, 3, t) == "cuarto" { minuto = 15 }
+            parte = grupo(m, 4, t)
+            t = (t as NSString).replacingCharacters(in: m.range, with: " ")
+            break
         }
-        let p = " " + palabras(t).joined(separator: " ") + " "
+        // "el martes en la mañana" habla de la hora, no del día de mañana.
+        if let r = t.range(of: partesDelDia, options: .regularExpression) {
+            if parte.isEmpty { parte = String(t[r]) }
+            t = cambiar(t, partesDelDia, " ")
+        }
+        let deTarde = parte.contains("tarde") || parte.contains("noche") || parte == "pm"
+        let deManana = parte.contains("manana") || parte == "am"
+        if !conHora { hora = parte.contains("noche") ? 19 : deTarde ? 16 : 10 }
+        else if hora < 12 && (deTarde || (!deManana && hora < 8)) { hora += 12 }
+
+        let dichas = palabras(t)
+        let p = " " + dichas.joined(separator: " ") + " "
         let cal = Fechas.calendario
         let base = cal.startOfDay(for: ahora)
         var dia: Date?
@@ -258,12 +390,14 @@ enum Organizador {
         else if p.contains(" manana ") { dia = cal.date(byAdding: .day, value: 1, to: base) }
         else if p.contains(" hoy ") { dia = base }
         else if p.contains(" proxima semana ") || p.contains(" semana que viene ") { dia = cal.date(byAdding: .day, value: 7, to: base) }
-        else if let (_, n) = diasSemana.first(where: { p.contains(" \($0.key) ") }) {
+        else if let n = diaSemana(dichas) {
             dia = cal.nextDate(after: base, matching: DateComponents(weekday: n), matchingPolicy: .nextTime)
         }
-        guard let dia else { return nil }
-        let f = Seguimiento.a(dia, hora: hora, minuto: minuto)
-        return f > ahora ? f : nil
+        guard let dia else { return (nil, nil) }
+        var f = Seguimiento.a(dia, hora: hora, minuto: minuto)
+        // Son las 4 y dice "hoy a las 8": es a las 8 de la noche.
+        if dia == base, conHora, parte.isEmpty, hora < 12, f <= ahora { f = Seguimiento.a(dia, hora: hora + 12, minuto: minuto) }
+        return (dia, f > ahora ? f : nil)
     }
 
     // ----- Compra rápida -----
@@ -279,57 +413,85 @@ enum Organizador {
     }
 
     private static let numeros = ["un": 1, "una": 1, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6,
-                                  "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12]
+                                  "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12,
+                                  "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16, "diecisiete": 17, "dieciocho": 18, "diecinueve": 19, "veinte": 20]
     private static let diasSemana = ["domingo": 1, "lunes": 2, "martes": 3, "miercoles": 4, "jueves": 5, "viernes": 6, "sabado": 7]
     private static let vacias: Set<String> = ["de", "del", "la", "el", "los", "las", "para", "con", "sin", "y", "a", "en",
                                               "un", "una", "por", "sistema", "sistemas", "todo", "favor", "comprar", "pedir", "necesito"]
+    /// Palabras que dicen cuándo, no qué comprar.
+    private static let deTiempo: Set<String> = ["hoy", "manana", "pasado", "proxima", "proximo", "semana", "que", "viene", "este", "esta", "tarde", "noche", "urgente", "gracias"]
 
     static func fecha(del texto: String, hoy: Date = Date()) -> Date {
-        let t = " " + normalizar(texto) + " "
+        let dichas = palabras(cambiar(normalizar(texto), partesDelDia, " "))
+        let t = " " + dichas.joined(separator: " ") + " "
         let cal = Fechas.calendario
         let base = cal.startOfDay(for: hoy)
-        if t.contains(" pasado manana ") { return cal.date(byAdding: .day, value: 2, to: base)! }
-        if t.contains(" manana ") { return cal.date(byAdding: .day, value: 1, to: base)! }
+        func en(_ dias: Int) -> Date { cal.date(byAdding: .day, value: dias, to: base) ?? base }
+        if t.contains(" pasado manana ") { return en(2) }
+        if t.contains(" manana ") { return en(1) }
         if t.contains(" hoy ") { return base }
-        for (nombre, dia) in diasSemana where t.contains(" \(nombre) ") {
+        if let dia = diaSemana(dichas) {
             return cal.nextDate(after: base, matching: DateComponents(weekday: dia), matchingPolicy: .nextTime) ?? base
         }
-        if t.contains("proxima semana") || t.contains("semana que viene") { return cal.date(byAdding: .day, value: 7, to: base)! }
-        return cal.date(byAdding: .day, value: 7, to: base)!
+        return en(7)
     }
 
-    private static func cantidad(_ s: String) -> Int {
-        // "suavizador de 2.5" habla del tamaño, no de la cantidad.
-        for p in palabras(s.replacingOccurrences(of: #"\d+[.,]\d+"#, with: " ", options: .regularExpression)) {
-            if let n = Int(p), n > 0, n < 1000 { return n }
+    /// Lo que va antes de "para": el producto. Lo de después es el cliente o la fecha.
+    private static func antesDePara(_ norm: String) -> String {
+        guard let r = norm.range(of: #"\bpara\b"#, options: .regularExpression) else { return norm }
+        return String(norm[..<r.lowerBound])
+    }
+
+    private static func cantidad(_ seg: String, _ sistema: Sistema?) -> Int {
+        var s = normalizar(seg)
+        // Los números del código ("CCW-150") y de las medidas ("40 libras", "3/4", "2.5") no son la cantidad.
+        if let c = sistema?.codigo, !c.isEmpty { s = s.replacingOccurrences(of: normalizar(c), with: " ") }
+        let producto = antesDePara(s)
+        if palabras(producto).contains(where: { !vacias.contains($0) }) { s = producto }
+        s = cambiar(s, #"\d+\s*(?:x|/)\s*\d+|\d+[.,]\d+"#, " ")
+        s = cambiar(s, #"\b\d+\s*(?:lbs?|libras?|gpd|gpm|pulgadas?|micras?|micrones|etapas?|galones|pies|cu|kg|kilos?)\b"#, " ")
+        let dichas = palabras(s)
+        if let i = dichas.firstIndex(where: { $0 == "docena" || $0 == "docenas" }) {
+            let previa = i > 0 ? dichas[i - 1] : ""
+            return previa == "media" ? 6 : 12 * min(80, max(1, Int(previa) ?? numeros[previa] ?? 1))
+        }
+        let delNombre = Set(palabras((sistema?.nombre ?? "") + " " + (sistema?.modelo ?? "")))
+        for (i, p) in dichas.enumerated() {
+            // "Big Blue 20" es el nombre del producto; "20 Big Blue" sí es la cantidad.
+            if let n = Int(p), n > 0, n < 1000, i == 0 || !delNombre.contains(p) { return n }
             if let n = numeros[p] { return n }
         }
         return 1
     }
 
-    static func buscarSistema(_ seg: String, _ catalogo: [Sistema]) -> Sistema? {
+    static func buscarSistema(_ seg: String, _ catalogo: [Sistema]) -> Sistema? { mejorSistema(seg, catalogo)?.sistema }
+
+    /// `parecido` dice cuánto de lo dicho coincide (0 a 1), sin contar código ni tamaño.
+    private static func mejorSistema(_ seg: String, _ catalogo: [Sistema]) -> (sistema: Sistema, parecido: Double, porCodigo: Bool)? {
         let norm = normalizar(seg)
-        if let s = catalogo.first(where: { !$0.codigo.isEmpty && norm.contains(normalizar($0.codigo)) }) { return s }
-        // Lo que va después de "para" es el cliente, no el producto.
-        let producto = norm.range(of: #"\bpara\b"#, options: .regularExpression).map { String(norm[..<$0.lowerBound]) } ?? norm
-        let del = Set(palabras(producto).filter { !vacias.contains($0) && Int($0) == nil })
+        // El código más largo gana: "KV3007-01" también contiene "KV3007".
+        let porCodigo = catalogo.filter { $0.activo && $0.codigo.count >= 3 && norm.contains(normalizar($0.codigo)) }.max { $0.codigo.count < $1.codigo.count }
+        if let porCodigo { return (porCodigo, 1, true) }
+        let deCantidad: Set<String> = Set(numeros.keys).union(["docena", "docenas", "media"])
+        let del = Set(palabras(antesDePara(norm)).filter { !vacias.contains($0) && !deTiempo.contains($0) && !deCantidad.contains($0) && Int($0) == nil })
         guard !del.isEmpty else { return nil }
         let tamanos = decimales(seg)
-        var mejor: Sistema?
+        var mejor: (sistema: Sistema, parecido: Double, porCodigo: Bool)?
         var puntos = 0.0
         for s in catalogo where s.activo {
             let suyas = Set(palabras(s.nombre + " " + s.modelo).filter { !vacias.contains($0) })
             guard !suyas.isEmpty else { continue }
-            var p = del.reduce(0.0) { acc, w in
-                if suyas.contains(w) { return acc + 1 }
-                if suyas.contains(where: { $0.count >= 4 && w.count >= 4 && ($0.hasPrefix(String(w.prefix(5))) || w.hasPrefix(String($0.prefix(5)))) }) { return acc + 0.8 }
-                return acc
+            var aciertos = 0.0
+            for w in del {
+                if suyas.contains(w) { aciertos += 1 }
+                else if suyas.contains(where: { $0.count >= 4 && w.count >= 4 && ($0.hasPrefix(String(w.prefix(5))) || w.hasPrefix(String($0.prefix(5)))) }) { aciertos += 0.8 }
             }
             // Pesa más cuánto de lo dicho coincide que lo largo del nombre en el catálogo.
-            p = 0.7 * p / Double(del.count) + 0.3 * p / Double(suyas.count)
+            let parecido = 0.7 * aciertos / Double(del.count) + 0.3 * aciertos / Double(suyas.count)
+            var p = parecido
             // Si se dijo un tamaño (1.5, 2.5…), gana el sistema de ese tamaño.
             if !tamanos.isEmpty, p > 0 { p += tamanos.isDisjoint(with: decimales(s.nombre + " " + s.modelo)) ? -0.1 : 1 }
-            if p > puntos { puntos = p; mejor = s }
+            if p > puntos { puntos = p; mejor = (s, parecido, false) }
         }
         return puntos >= 0.35 ? mejor : nil
     }
@@ -341,24 +503,49 @@ enum Organizador {
 
     private static func buscarCliente(_ seg: String, _ clientes: [Cliente]) -> Cliente? {
         let n = normalizar(seg)
-        guard let r = n.range(of: "para ") else { return nil }
+        guard let r = n.range(of: #"\bpara\s"#, options: .regularExpression) else { return nil }
         let despues = String(n[r.upperBound...])
         if despues.hasPrefix("inventario") { return nil }
-        let dichas = Set(palabras(despues).filter { !vacias.contains($0) && diasSemana[$0] == nil })
+        let dichas = Set(palabras(despues).filter { !vacias.contains($0) && !deTiempo.contains($0) && diasSemana[$0] == nil })
         guard !dichas.isEmpty else { return nil }
-        return clientes.map { c in (c, palabras(c.nombre).filter { dichas.contains($0) }.count) }
-            .filter { $0.1 > 0 }.max { $0.1 < $1.1 }?.0
+        // Gana el que tenga más palabras iguales; si empatan, el de nombre más corto ("María" antes que "María López").
+        var mejor: (cliente: Cliente, iguales: Int, sobran: Int)?
+        for c in clientes {
+            let suyas = palabras(c.nombre).filter { !vacias.contains($0) }
+            let iguales = suyas.filter { dichas.contains($0) }.count
+            guard iguales > 0 else { continue }
+            let sobran = suyas.count - iguales
+            if let m = mejor, (m.iguales, -m.sobran) >= (iguales, -sobran) { continue }
+            mejor = (c, iguales, sobran)
+        }
+        return mejor?.cliente
+    }
+
+    /// "ósmosis y suavizador para María" son dos compras. "resina y carbón catalítico" es un solo producto.
+    private static func separarPorY(_ seg: String, _ catalogo: [Sistema]) -> [String] {
+        guard let r = seg.range(of: #"\s+[yY]\s+"#, options: .regularExpression) else { return [seg] }
+        let izq = String(seg[..<r.lowerBound]), der = String(seg[r.upperBound...])
+        guard let a = mejorSistema(izq, catalogo), let b = mejorSistema(der, catalogo), a.sistema.id != b.sistema.id else { return [seg] }
+        if let junto = mejorSistema(seg, catalogo), !junto.porCodigo, junto.parecido >= min(a.parecido, b.parecido) { return [seg] }
+        var primera = izq
+        if izq.range(of: #"\bpara\b"#, options: [.regularExpression, .caseInsensitive]) == nil,
+           let p = der.range(of: #"\bpara\b"#, options: [.regularExpression, .caseInsensitive]) { primera += " " + String(der[p.lowerBound...]) }
+        return [primera] + separarPorY(der, catalogo)
     }
 
     static func compras(_ texto: String, catalogo: [Sistema], clientes: [Cliente], hoy: Date = Date()) -> [LineaBorrador] {
         let f = fecha(del: texto, hoy: hoy)
-        let separado = texto.replacingOccurrences(of: #"(\d),(\d)"#, with: "$1.$2", options: .regularExpression).replacingOccurrences(of: #"\s+y\s+(?=\d|un |una |dos |tres |cuatro |cinco |seis )"#, with: ",", options: .regularExpression)
+        let nombresNumero = numeros.keys.joined(separator: "|")
+        var separado = cambiar(texto, #"(\d),(\d)"#, "$1.$2")
+        separado = cambiar(separado, #"(?i)\s+y\s+(?=\d|(?:"# + nombresNumero + #"|media docena)\b)"#, ",")
         let segmentos = separado.components(separatedBy: CharacterSet(charactersIn: ",;\n"))
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { seg in !seg.isEmpty && palabras(seg).contains { !vacias.contains($0) && diasSemana[$0] == nil && $0 != "manana" && $0 != "hoy" } }
+            .filter { seg in palabras(seg).contains { !vacias.contains($0) && !deTiempo.contains($0) && diasSemana[$0] == nil } }
+            .flatMap { separarPorY($0, catalogo) }
         return segmentos.map { seg in
             let inventario = normalizar(seg).contains("inventario")
-            return LineaBorrador(textoOriginal: seg, cantidad: cantidad(seg), sistema: buscarSistema(seg, catalogo),
+            let sistema = buscarSistema(seg, catalogo)
+            return LineaBorrador(textoOriginal: seg, cantidad: cantidad(seg, sistema), sistema: sistema,
                                  cliente: inventario ? nil : buscarCliente(seg, clientes), paraInventario: inventario, fechaLimite: f)
         }
     }
