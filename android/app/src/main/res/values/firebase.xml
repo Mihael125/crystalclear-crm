@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generado desde google-services.json (sin el plugin de Google Services). -->
+<resources>
+    <string name="google_app_id" translatable="false">1:411861211554:android:96b7892c00174eb58a7afb</string>
+    <string name="gcm_defaultSenderId" translatable="false">411861211554</string>
+    <string name="google_api_key" translatable="false">AIzaSyC5SUiU68wURgxT5vEZ5lbc0RcGEDEdrBo</string>
+    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyC5SUiU68wURgxT5vEZ5lbc0RcGEDEdrBo</string>
+    <string name="project_id" translatable="false">crystalclear-crm</string>
+    <string name="google_storage_bucket" translatable="false">crystalclear-crm.firebasestorage.app</string>
+    <string name="default_web_client_id" translatable="false">411861211554-pvdrtrulm4nsb6qhqg5fqjd575aplc8s.apps.googleusercontent.com</string>
+</resources>

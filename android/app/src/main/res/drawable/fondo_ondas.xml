@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ondas suaves detrás del logo en el login (tema claro) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="240dp"
+    android:viewportWidth="360"
+    android:viewportHeight="240">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#330B5FA5"
+        android:strokeWidth="3"
+        android:pathData="M110,168 A70,15 0 1,1 250,168 A70,15 0 1,1 110,168 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#260B5FA5"
+        android:strokeWidth="2.5"
+        android:pathData="M68,168 A112,25 0 1,1 292,168 A112,25 0 1,1 68,168 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#1A0B5FA5"
+        android:strokeWidth="2.5"
+        android:pathData="M24,168 A156,35 0 1,1 336,168 A156,35 0 1,1 24,168 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#100B5FA5"
+        android:strokeWidth="2.5"
+        android:pathData="M-22,168 A202,46 0 1,1 382,168 A202,46 0 1,1 -22,168 Z" />
+</vector>

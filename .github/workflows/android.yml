@@ -1,0 +1,21 @@
+# Compila Android, corre las pruebas y abre la app en un teléfono simulado con datos inventados.
+name: Probar app Android
+on:
+  push:
+    branches: [android-mejoras]
+  workflow_dispatch:
+jobs:
+  probar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compilar y probar la lógica
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest --console=plain --continue > g.log 2>&1 && echo "ANDROID BIEN" || { echo "ANDROID MAL"; grep -E "^e: |FAILED|error:|What went wrong|Could not|expected|AssertionError" -A2 g.log | head -80; exit 1; }

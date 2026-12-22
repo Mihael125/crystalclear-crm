@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function base() { return /databases/$(database)/documents/empresas/crystalclear; }
+    function correo() { return request.auth.token.email.lower(); }
+    function miDoc() { return /databases/$(database)/documents/empresas/crystalclear/miembros/$(correo()); }
+    function esMiembro() { return request.auth != null && exists(miDoc()) && get(miDoc()).data.activo == true; }
+    function esDueno() { return esMiembro() && get(miDoc()).data.rol == 'DUENO'; }
+
+    // Quién es el Dueño: lo crea la primera persona que entra.
+    match /empresas/crystalclear/config/dueno {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.correo == correo();
+    }
+
+    // Miembros del equipo (el id es el correo).
+    match /empresas/crystalclear/miembros/{email} {
+      allow read: if esMiembro() || (request.auth != null && email == correo());
+      // Primera vez: el que crea config/dueno queda como Dueño.
+      allow create: if request.auth != null && email == correo()
+        && request.resource.data.rol == 'DUENO'
+        && !exists(/databases/$(database)/documents/empresas/crystalclear/config/dueno)
+        && getAfter(/databases/$(database)/documents/empresas/crystalclear/config/dueno).data.correo == correo();
+      // Cada quien puede editar su nombre y teléfono, pero no su rol ni si está activo.
+      allow update: if esMiembro() && email == correo()
+        && request.resource.data.rol == resource.data.rol
+        && request.resource.data.activo == resource.data.activo;
+      allow create, update, delete: if esDueno();
+    }
+
+    // Clientes, llamadas y compras: todo el equipo. Proveedores y catálogo: solo el Dueño edita.
+    match /empresas/crystalclear/{coleccion}/{doc} {
+      allow read: if esMiembro();
+      allow write: if esMiembro() && (coleccion in ['clientes', 'llamadas', 'compras'] || esDueno());
+    }
+  }
+}

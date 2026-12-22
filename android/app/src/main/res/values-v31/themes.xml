@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.CrystalClearCRM" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/fondo_app</item>
+        <item name="android:colorPrimary">@color/marca</item>
+        <item name="android:colorAccent">@color/marca</item>
+        <item name="android:statusBarColor">@color/fondo_app</item>
+        <item name="android:navigationBarColor">@color/fondo_app</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <!-- Splash de Android 12+ -->
+        <item name="android:windowSplashScreenBackground">@color/fondo_app</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icono</item>
+    </style>
+</resources>

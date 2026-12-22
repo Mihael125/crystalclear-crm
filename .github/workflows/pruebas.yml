@@ -3,6 +3,7 @@ name: Probar app iPhone
 on:
   push:
     branches: [mejoras]
+    paths: ["ios/**", ".github/workflows/pruebas.yml"]
   workflow_dispatch:
 jobs:
   probar:

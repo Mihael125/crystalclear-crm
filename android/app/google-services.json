@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "411861211554",
+    "project_id": "crystalclear-crm",
+    "storage_bucket": "crystalclear-crm.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:411861211554:android:96b7892c00174eb58a7afb",
+        "android_client_info": {
+          "package_name": "com.crystalclear.crm"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "411861211554-kgv7jnnmcahlh6uulgfdhkrjeougtcl1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.crystalclear.crm",
+            "certificate_hash": "97affbea12cb61ec3c328e8f52f49613d47c9fbe"
+          }
+        },
+        {
+          "client_id": "411861211554-pvdrtrulm4nsb6qhqg5fqjd575aplc8s.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC5SUiU68wURgxT5vEZ5lbc0RcGEDEdrBo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "411861211554-pvdrtrulm4nsb6qhqg5fqjd575aplc8s.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -3,3 +3,9 @@ ios/*.xcodeproj/
 ios/Payload/
 ios/*.ipa
 .DS_Store
+android/.idea/
+android/**/build/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/g.log

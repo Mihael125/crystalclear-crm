@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icono temático (Android 13+): silueta de la gota, el sistema la tiñe -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M54,22.75 C59.82,38.33 65.37,44.96 71.12,60.86 A18.2,18.2 0 1,1 36.88,60.86 C42.63,44.96 48.18,38.33 54,22.75 Z M43.98,50.49 L43.59,51.49 L43.21,52.5 L42.82,53.53 L42.44,54.56 L42.06,55.61 L41.68,56.68 L41.3,57.76 L40.91,58.86 L40.51,59.99 L40.1,61.14 L39.68,62.34 L39.23,64.02 L38.98,65.74 L38.93,67.47 L39.33,68.17 L40.23,66.51 L41.11,65.04 L42,63.73 L42.82,62.75 L43.45,61.97 L43.92,61.18 L44.23,60.34 L44.41,59.43 L44.49,58.41 L44.49,57.27 L44.44,56.01 L44.35,54.62 L44.25,53.08 L44.11,51.37 Z" />
+</vector>
