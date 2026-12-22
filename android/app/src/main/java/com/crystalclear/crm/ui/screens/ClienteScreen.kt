@@ -1,5 +1,6 @@
 package com.crystalclear.crm.ui.screens
 
+import com.crystalclear.crm.data.llevaFiltros
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -150,7 +151,7 @@ import kotlinx.coroutines.withContext
 // ---------------------------------------------------------------------------
 
 /** Abre otra app (teléfono, WhatsApp, mapa). Si ninguna puede, lo dice en vez de cerrarse. */
-private fun abrirOtraApp(context: Context, siNoHay: String, vararg intentos: Intent) {
+internal fun abrirOtraApp(context: Context, siNoHay: String, vararg intentos: Intent) {
     for (intento in intentos) {
         try {
             context.startActivity(intento)
@@ -280,7 +281,7 @@ fun ClienteScreen(
                 }
             } else {
                 item(key = "resumen") {
-                    Box(Modifier.padding(bottom = 18.dp)) { ResumenCliente(cl, fotos.size, onFichaCompleta, onInstalado) }
+                    Box(Modifier.padding(bottom = 18.dp)) { ResumenCliente(repo, cl, fotos.size, onFichaCompleta, onInstalado) }
                 }
             }
             item(key = "historial") {
@@ -419,7 +420,7 @@ private fun CabeceraCliente(cl: Cliente, onEditar: () -> Unit) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun ResumenCliente(cl: Cliente, cuantasFotos: Int, onFichaCompleta: () -> Unit, onInstalado: () -> Unit) {
+private fun ResumenCliente(repo: Repositorio, cl: Cliente, cuantasFotos: Int, onFichaCompleta: () -> Unit, onInstalado: () -> Unit) {
     val c = LocalColoresEstado.current
     val datos = listOf(
         DatoFicha("Teléfono", cl.telefono, Icons.Outlined.Phone, telefono = true),
@@ -430,6 +431,7 @@ private fun ResumenCliente(cl: Cliente, cuantasFotos: Int, onFichaCompleta: () -
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ProximaLlamadaFicha(cl)
         AccionesCliente(cl)
+        if (cl.llevaFiltros) TarjetaFiltros(repo, cl)
         if (cl.estado == EstadoCliente.VENDIDO) {
             BotonPrincipal(
                 "Marcar como instalado",

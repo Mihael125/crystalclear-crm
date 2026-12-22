@@ -498,6 +498,10 @@ fun EditarClienteScreen(
             GrupoForma("Instalación") {
                 CampoForma("Sistema instalado", cl.sistemaInstalado, { cl = cl.copy(sistemaInstalado = it) })
                 CampoFecha("Fecha", cl.fechaInstalacion ?: LocalDate.now(), { cl = cl.copy(fechaInstalacion = it) })
+                AjusteFiltros(cl.filtrosCadaMeses) { cl = cl.copy(filtrosCadaMeses = it) }
+                if (cl.filtrosCadaMeses > 0) {
+                    CampoFecha("Último cambio de filtros", cl.ultimoCambioFiltros ?: cl.fechaInstalacion ?: LocalDate.now(), { cl = cl.copy(ultimoCambioFiltros = it) })
+                }
             }
         }
         GrupoForma(null) {
@@ -547,6 +551,7 @@ fun InstaladoScreen(repo: Repositorio, clienteId: String, padding: PaddingValues
         mutableStateOf(if (comprados.isEmpty()) cl.sistemaInteres else comprados.joinToString(" + "))
     }
     var fecha by remember(clienteId) { mutableStateOf(LocalDate.now()) }
+    var filtros by remember(clienteId) { mutableStateOf(cl.filtrosCadaMeses) }
     var guardado by remember { mutableStateOf(false) }
 
     PantallaForma(
@@ -557,7 +562,7 @@ fun InstaladoScreen(repo: Repositorio, clienteId: String, padding: PaddingValues
                 {
                     if (!guardado) {
                         guardado = true
-                        repo.marcarInstalado(clienteId, sistema.trim(), fecha)
+                        repo.marcarInstalado(clienteId, sistema.trim(), fecha, filtros)
                         vibrar.performHapticFeedback(HapticFeedbackType.Confirm)
                         onListo()
                     }
@@ -572,6 +577,7 @@ fun InstaladoScreen(repo: Repositorio, clienteId: String, padding: PaddingValues
         GrupoForma(cl.nombre) {
             CampoForma("Sistema", sistema, { sistema = it }, lineas = 2)
             CampoFecha("Fecha", fecha, { fecha = it })
+            AjusteFiltros(filtros) { filtros = it }
         }
     }
 }

@@ -1,5 +1,14 @@
 package com.crystalclear.crm.ui.screens
 
+import com.crystalclear.crm.ui.components.BotonPrincipal
+import com.crystalclear.crm.data.Tienda
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.ShoppingCart
+import android.net.Uri
+import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -183,6 +192,7 @@ private fun HojaPedido(g: GrupoProveedor, marcadas: List<String>, onCopiar: () -
                 HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 LineaPedido(l, marcada = l.sistema.id in marcadas) { onMarcar(l) }
             }
+            Tienda.de(g.proveedor)?.let { BotonCarrito(g, it) }
             if (g.total > 0) {
                 Row(
                     Modifier
@@ -211,6 +221,44 @@ private fun HojaPedido(g: GrupoProveedor, marcadas: List<String>, onCopiar: () -
             }
         }
     }
+}
+
+/** Deja el carrito listo en la tienda. No marca nada como comprado: eso se hace después de pagar. */
+@Composable
+private fun BotonCarrito(g: GrupoProveedor, tienda: Tienda) {
+    val context = LocalContext.current
+    var copiado by remember { mutableStateOf(false) }
+    val faltan = tienda.faltantes(g)
+    fun abrir(url: String) = abrirOtraApp(context, "No hay un navegador para abrir ${tienda.nombre}.", Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BotonPrincipal(
+            if (tienda == Tienda.AMAZON) "Llenar carrito en Amazon" else "Copiar y abrir SupplyHouse",
+            {
+                if (tienda == Tienda.AMAZON) Tienda.carritoAmazon(g)?.let { abrir(it) }
+                else {
+                    val portapapeles = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    portapapeles.setPrimaryClip(ClipData.newPlainText("Pedido", Tienda.listaSupplyHouse(g)))
+                    copiado = true
+                }
+            },
+            Modifier.fillMaxWidth(), icono = Icons.Outlined.ShoppingCart, habilitado = faltan.size < g.lineas.size,
+        )
+        if (faltan.isNotEmpty()) Text(
+            "No irá al carrito: ${faltan.joinToString(", ") { it.sistema.nombre }}. Agrégale ${if (tienda == Tienda.AMAZON) "el enlace" else "el código"} en Más → Catálogo.",
+            style = MaterialTheme.typography.bodySmall, color = LocalColoresEstado.current.alertaTexto,
+        )
+        Text(
+            "Revisas y pagas en la tienda. Después marca aquí lo que compraste.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (copiado) AlertDialog(
+        onDismissRequest = { copiado = false },
+        title = { Text("Lista copiada") },
+        text = { Text("En la página, pégala en el cuadro Paste Your List y toca Add to Cart.") },
+        confirmButton = { TextButton({ copiado = false; abrir(Tienda.PAGINA_SUPPLYHOUSE) }) { Text("Abrir SupplyHouse") } },
+        dismissButton = { TextButton({ copiado = false }) { Text("Cancelar") } },
+    )
 }
 
 @Composable

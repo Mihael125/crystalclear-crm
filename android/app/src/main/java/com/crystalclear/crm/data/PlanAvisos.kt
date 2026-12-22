@@ -18,6 +18,8 @@ data class Aviso(
      * a la hora en que sale. null = ya no sirve mostrarlo.
      */
     fun cuerpoAl(ahora: LocalDateTime): String? {
+        // El cambio de filtros sigue pendiente aunque el teléfono haya estado apagado ese día.
+        if (id.startsWith(PlanAvisos.idFiltro(""))) return cuerpo
         if (ahora.toLocalDate() != fecha.toLocalDate() && ahora.toLocalDate() != llamada?.toLocalDate()) return null
         if (llamada == null) return cuerpo
         val segundos = Duration.between(ahora, llamada).seconds
@@ -44,6 +46,16 @@ object PlanAvisos {
     private const val MAXIMO = 400
 
     fun idLlamada(clienteId: String) = "llamada-$clienteId"
+    fun idFiltro(clienteId: String) = "filtro-$clienteId"
+
+    /** Una semana antes, a las 9; si ya falta menos, el mero día. */
+    private fun deFiltros(c: Cliente, ahora: LocalDateTime): Aviso? {
+        val toca = c.proximoCambioFiltros ?: return null
+        val cuando = listOf(toca.minusDays(Filtros.DIAS_AVISO), toca).map { it.atTime(9, 0) }.firstOrNull { it.isAfter(ahora) } ?: return null
+        val dia = "${toca.dayOfMonth} de ${MESES[toca.monthValue - 1]}"
+        return Aviso(idFiltro(c.id), cuando, "Cambio de filtros: ${c.nombre}", "Fecha del cambio: $dia. ${Aviso.ABRIR}", c.id)
+    }
+    private val MESES = listOf("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
 
     /** Aviso 15 minutos antes; si falta menos, a la hora de la llamada. null si ya pasó. */
     fun deLlamada(clienteId: String, nombre: String, llamada: LocalDateTime, ahora: LocalDateTime): Aviso? {
@@ -67,6 +79,7 @@ object PlanAvisos {
         val otros = miembros.filter { it.activo && it.id != yo.id }.map { it.nombre }.toSet() - yo.nombre
         val lista = clientes.filter { it.pideLlamada() && it.asignadoA !in otros }
             .mapNotNull { c -> c.proximaLlamada?.let { deLlamada(c.id, c.nombre, it, ahora) } }.toMutableList()
+        clientes.filter { it.asignadoA !in otros }.mapNotNullTo(lista) { deFiltros(it, ahora) }
         if (yo.rol == Rol.DUENO) {
             // Un día antes de que venza una compra, a las 9.
             compras.filter { it.estado == EstadoCompra.APROBADA || it.estado == EstadoCompra.POR_APROBAR }
@@ -81,9 +94,10 @@ object PlanAvisos {
         return lista.sortedBy { it.fecha }.take(MAXIMO)
     }
 
-    /** Avisos de llamada que ya salieron y todavía sirven. Los demás se quitan: ya se registró o se movió la llamada. */
+    /** Avisos de llamada y de filtros que ya salieron y todavía sirven. Los demás se quitan: ya se registró o se movió la llamada. */
     fun llamadasVigentes(clientes: List<Cliente>, ahora: LocalDateTime = LocalDateTime.now()): Set<String> {
         val pronto = ahora.plusMinutes(SugerenciaLlamada.MINUTOS_AVISO_ANTES)
-        return clientes.filter { c -> c.pideLlamada() && c.proximaLlamada?.isAfter(pronto) == false }.map { idLlamada(it.id) }.toSet()
+        return clientes.filter { c -> c.pideLlamada() && c.proximaLlamada?.isAfter(pronto) == false }.map { idLlamada(it.id) }.toSet() +
+            clientes.filter { it.tocanFiltros(ahora.toLocalDate()) }.map { idFiltro(it.id) }
     }
 }

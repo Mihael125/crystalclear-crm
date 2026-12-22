@@ -1,5 +1,6 @@
 package com.crystalclear.crm.ui.screens
 
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,7 @@ fun MasScreen(
     onProveedores: () -> Unit,
     onSistemas: () -> Unit,
     onCompraRapida: () -> Unit,
+    onFiltros: () -> Unit,
     onCerrarSesion: () -> Unit,
 ) {
     val c = LocalColoresEstado.current
@@ -121,6 +123,12 @@ fun MasScreen(
                     )
                     DivisorOpcion()
                     OpcionMas(Icons.Outlined.Inventory2, "Catálogo de sistemas", "$sistemas · nombres y códigos", onSistemas)
+                    DivisorOpcion()
+                    val conFiltros = repo.conFiltros().size
+                    OpcionMas(
+                        Icons.Outlined.Autorenew, "Cambio de filtros",
+                        if (conFiltros == 1) "1 cliente con recordatorio" else "$conFiltros clientes con recordatorio", onFiltros,
+                    )
                     DivisorOpcion()
                     OpcionMas(
                         Icons.Outlined.AddShoppingCart,

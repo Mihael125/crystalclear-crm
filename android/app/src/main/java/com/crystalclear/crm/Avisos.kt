@@ -69,7 +69,7 @@ object Avisos {
         val central = context.getSystemService(NotificationManager::class.java)
         central.activeNotifications.forEach { n ->
             val tag = n.tag
-            if (tag != null && tag.startsWith(PlanAvisos.idLlamada("")) && tag !in vigentes) central.cancel(tag, n.id)
+            if (tag != null && !tag.startsWith("compra-") && tag !in vigentes) central.cancel(tag, n.id)
         }
     }
 

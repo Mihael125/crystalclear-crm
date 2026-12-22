@@ -142,10 +142,21 @@ class Repositorio {
         nube?.sincronizarAvisos()
     }
 
-    fun marcarInstalado(id: String, sistema: String, fecha: LocalDate) {
+    fun marcarInstalado(id: String, sistema: String, fecha: LocalDate, filtrosCadaMeses: Int = 0) {
         val c = cliente(id)
         if (c == null) { problema = YA_NO_EXISTE; return }
-        guardarCliente(c.copy(estado = EstadoCliente.INSTALADO, sistemaInstalado = sistema, fechaInstalacion = fecha, proximaLlamada = null))
+        guardarCliente(c.copy(estado = EstadoCliente.INSTALADO, sistemaInstalado = sistema, fechaInstalacion = fecha, proximaLlamada = null,
+            filtrosCadaMeses = filtrosCadaMeses, ultimoCambioFiltros = null))
+    }
+
+    /** Clientes con recordatorio de filtros, primero al que le toca antes. */
+    fun conFiltros(): List<Cliente> =
+        clientes.filter { it.llevaFiltros }.sortedWith(compareBy<Cliente>({ it.proximoCambioFiltros ?: LocalDate.MIN }, { it.nombre }))
+
+    fun filtrosCambiados(id: String, fecha: LocalDate = LocalDate.now()) {
+        val c = cliente(id)
+        if (c == null) { problema = YA_NO_EXISTE; return }
+        guardarCliente(c.copy(ultimoCambioFiltros = fecha))
     }
 
     /** Agrega o actualiza un proveedor (mismo id = actualizar). */
@@ -282,18 +293,31 @@ class Repositorio {
             Cliente("4", "Carmen Ortiz", "(346) 555-0133", ciudad = "Katy", estado = EstadoCliente.POR_LLAMAR, asignadoA = "Dueño Demo", proximaLlamada = d(2, 10)),
             Cliente("6", "Guadalupe Hernández de la Garza", "(832) 555-0166", ciudad = "The Woodlands, TX 77389", estado = EstadoCliente.POR_LLAMAR, asignadoA = "Dueño Demo", proximaLlamada = d(0, 20)),
             Cliente("5", "Luis Peña", "(832) 555-0144", ciudad = "Humble", sistemaInteres = "Suavizador", estado = EstadoCliente.VENDIDO, asignadoA = "Dueño Demo"),
+            Cliente("7", "Elena Castro", "(832) 555-0177", ciudad = "Cypress", estado = EstadoCliente.INSTALADO, asignadoA = "Dueño Demo",
+                sistemaInstalado = "Ósmosis inversa", fechaInstalacion = dia(-190), filtrosCadaMeses = 6),
+            Cliente("8", "Tomás Vega", "(281) 555-0188", ciudad = "Katy", estado = EstadoCliente.INSTALADO, asignadoA = "Ana Demo",
+                sistemaInstalado = "Ósmosis inversa", fechaInstalacion = dia(-160), filtrosCadaMeses = 6),
+            Cliente("9", "Rosa Medina", "(713) 555-0199", ciudad = "Spring", estado = EstadoCliente.INSTALADO, asignadoA = "Dueño Demo",
+                sistemaInstalado = "Suavizador", fechaInstalacion = dia(-30)),
         ))
         llamadas.add(Llamada("l", "1", d(-2, 11), ResultadoLlamada.LO_VA_A_CONSULTAR, "Le gustó el precio.", "Dueño Demo"))
-        proveedores.addAll(listOf(Proveedor("p", "Proveedor Demo"), Proveedor("q", "Segundo Proveedor de Agua")))
+        proveedores.addAll(listOf(Proveedor("p", "Proveedor Demo"), Proveedor("q", "Segundo Proveedor de Agua"),
+            Proveedor("am", "Amazon", tienda = "AMAZON"), Proveedor("sh", "SupplyHouse", tienda = "SUPPLYHOUSE")))
         sistemas.addAll(listOf(
             Sistema("a", "Suavizador 1.5 cu ft", "p", codigo = "SUA-15", costo = "$595.54"),
             Sistema("b", "Ósmosis inversa IntelliClear RO600 sin tanque", "q", codigo = "RO-600", costo = "$209.00"),
+            Sistema("x1", "Producto de prueba Amazon", "am", costo = "$12.00", categoria = "Conexiones y accesorios", enlace = "https://www.amazon.com/dp/B000000001"),
+            Sistema("x2", "Producto sin enlace", "am", categoria = "Conexiones y accesorios"),
+            Sistema("x3", "Conexión de prueba 1/2", "sh", codigo = "PRUEBA-1", costo = "$3.50", categoria = "Conexiones y accesorios"),
         ))
         compras.addAll(listOf(
             Compra("k1", "a", 1, "5", dia(2), EstadoCompra.APROBADA, "Dueño Demo"),
             Compra("k2", "b", 3, null, dia(6), EstadoCompra.APROBADA, "Dueño Demo"),
             Compra("k3", "b", 1, "1", dia(4), EstadoCompra.POR_APROBAR, "Ana Demo"),
             Compra("k4", "a", 2, null, dia(1), EstadoCompra.COMPRADA, "Dueño Demo", compradaEn = dia(-1)),
+            Compra("k5", "x1", 2, null, dia(5), EstadoCompra.APROBADA, "Dueño Demo"),
+            Compra("k6", "x2", 1, null, dia(5), EstadoCompra.APROBADA, "Dueño Demo"),
+            Compra("k7", "x3", 4, null, dia(6), EstadoCompra.APROBADA, "Dueño Demo"),
         ))
     }
 

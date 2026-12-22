@@ -24,7 +24,7 @@ abrir real entrada
 adb shell input keyevent HOME; sleep 2; adb shell input swipe 540 1800 540 500 200; sleep 3; adb exec-out screencap -p > /tmp/menu.png; python3 -c "
 from PIL import Image
 m=Image.open('/tmp/menu.png').convert('RGB'); m.thumbnail((1400,1400)); m.save('/tmp/menu.jpg',quality=70)"; echo "FOTO:menu:$(base64 -w0 /tmp/menu.jpg)"
-for p in hoy captura comprarapida sistemas; do abrir $p $p; done
+for p in hoy filtros clientes tienda proveedores; do abrir $p $p; done
 adb shell cmd uimode night yes; for p in captura; do abrir $p ${p}_oscuro; done; adb shell cmd uimode night no
 adb shell settings put system font_scale 1.6; for p in compras captura; do abrir $p ${p}_grande; done; adb shell settings put system font_scale 1.0
 adb logcat -d -s AndroidRuntime:E | head -60 | sed 's/^/CRASH /'

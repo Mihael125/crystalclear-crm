@@ -1,5 +1,11 @@
 package com.crystalclear.crm.ui.screens
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import com.crystalclear.crm.data.Tienda
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.outlined.AddShoppingCart
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,6 +67,14 @@ fun ProveedoresScreen(repo: Repositorio, padding: PaddingValues) {
         if (puedeEditar) {
             item(key = "agregar") {
                 BotonCapsula("Agregar proveedor", Icons.Outlined.Add, { editando = Proveedor(id = repo.nuevoId(), nombre = "") })
+            }
+            Tienda.entries.filter { t -> repo.proveedores.none { it.tienda == t.name } }.forEach { t ->
+                item(key = "t-${t.name}") {
+                    BotonCapsula("Agregar ${t.nombre} con carrito", Icons.Outlined.AddShoppingCart, {
+                        repo.guardarProveedor(Proveedor(id = repo.nuevoId(), nombre = t.nombre, tienda = t.name))
+                        vibrar.performHapticFeedback(HapticFeedbackType.Confirm)
+                    })
+                }
             }
         }
         if (repo.proveedores.isEmpty()) {
@@ -137,6 +151,13 @@ private fun HojaProveedor(inicial: Proveedor, onCancelar: () -> Unit, onGuardar:
                 p.diasEntrega?.toString() ?: "",
                 { t -> p = p.copy(diasEntrega = t.filter { it in '0'..'9' }.take(3).toIntOrNull()) },
                 teclado = KeyboardType.Number,
+            )
+        }
+        GrupoForma(null) {
+            val opciones = listOf(OpcionElegir("NINGUNA", "No, le escribo yo")) + Tienda.entries.map { OpcionElegir(it.name, it.nombre) }
+            CampoElegir(
+                "Carrito en línea", Tienda.de(p)?.nombre ?: "No, le escribo yo", opciones, p.tienda.ifEmpty { "NINGUNA" },
+                { id -> if (id != null) p = p.copy(tienda = if (id == "NINGUNA") "" else id) },
             )
         }
         GrupoForma(null) {
@@ -245,15 +266,29 @@ private fun FilaSistema(s: Sistema, onClick: (() -> Unit)?) {
 @Composable
 private fun HojaSistema(repo: Repositorio, inicial: Sistema, onCancelar: () -> Unit, onGuardar: (Sistema) -> Unit) {
     var s by remember(inicial.id) { mutableStateOf(inicial) }
+    var buscando by remember { mutableStateOf(false) }
+    var aviso by remember { mutableStateOf<String?>(null) }
+    val alcance = rememberCoroutineScope()
+    val esAmazon = repo.proveedor(s.proveedorId)?.let { Tienda.de(it) } == Tienda.AMAZON
+    fun limpio() = s.copy(nombre = s.nombre.trim(), codigo = s.codigo.trim(), modelo = s.modelo.trim(), costo = s.costo.trim(), enlace = s.enlace.trim())
     HojaForma(
         titulo = if (inicial.nombre.isBlank()) "Nuevo sistema" else "Editar sistema",
-        accion = "Guardar",
-        habilitado = s.nombre.isNotBlank(),
+        accion = if (buscando) "Buscando…" else "Guardar",
+        habilitado = s.nombre.isNotBlank() && !buscando,
         onCancelar = onCancelar,
         onGuardar = {
-            onGuardar(
-                s.copy(nombre = s.nombre.trim(), codigo = s.codigo.trim(), modelo = s.modelo.trim(), costo = s.costo.trim()),
-            )
+            // El enlace corto de "Compartir" se cambia por el del producto; si no se puede, se avisa una vez y se guarda igual.
+            if (!esAmazon || s.enlace.isBlank() || aviso != null) onGuardar(limpio())
+            else {
+                buscando = true
+                alcance.launch {
+                    val enlace = withContext(Dispatchers.IO) { Tienda.resolver(s.enlace) }
+                    buscando = false
+                    s = s.copy(enlace = enlace)
+                    if (Tienda.asin(s) != null) onGuardar(limpio())
+                    else aviso = "No encontré el código del producto en ese enlace, así que no irá al carrito. Prueba con el enlace de la página del producto, o toca Guardar otra vez para dejarlo así."
+                }
+            }
         },
     ) {
         GrupoForma("Producto") {
@@ -264,6 +299,10 @@ private fun HojaSistema(repo: Repositorio, inicial: Sistema, onCancelar: () -> U
                 { s = s.copy(codigo = it) },
                 mayusculas = KeyboardCapitalization.Characters,
             )
+            if (esAmazon || s.enlace.isNotBlank()) {
+                CampoForma("Enlace del producto", s.enlace, { s = s.copy(enlace = it); aviso = null }, teclado = KeyboardType.Uri, ejemplo = "Pega el enlace de Amazon")
+                aviso?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalColoresEstado.current.alertaTexto) }
+            }
             CampoForma("Modelo", s.modelo, { s = s.copy(modelo = it) })
             CampoForma("Costo", s.costo, { s = s.copy(costo = it) }, teclado = KeyboardType.Decimal)
         }

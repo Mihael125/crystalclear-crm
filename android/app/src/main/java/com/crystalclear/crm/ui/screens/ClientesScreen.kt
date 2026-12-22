@@ -1,5 +1,6 @@
 package com.crystalclear.crm.ui.screens
 
+import com.crystalclear.crm.data.llevaFiltros
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -72,7 +73,8 @@ import java.time.LocalDate
 fun ClientesScreen(repo: Repositorio, padding: PaddingValues, onAbrirCliente: (String) -> Unit) {
     var busqueda by rememberSaveable { mutableStateOf("") }
     var filtro by rememberSaveable { mutableStateOf<EstadoCliente?>(null) }
-    val lista by remember(repo) { derivedStateOf { encontrar(repo.clientes, busqueda, filtro) } }
+    var soloFiltros by rememberSaveable { mutableStateOf(false) }
+    val lista by remember(repo) { derivedStateOf { encontrar(repo.clientes.filter { !soloFiltros || it.llevaFiltros }, busqueda, filtro) } }
     val hoy = LocalDate.now()
 
     LazyColumn(
@@ -96,10 +98,12 @@ fun ClientesScreen(repo: Repositorio, padding: PaddingValues, onAbrirCliente: (S
                 Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ChipFiltro("Todos", filtro == null) { filtro = null }
+                ChipFiltro("Todos", filtro == null && !soloFiltros) { filtro = null; soloFiltros = false }
+                ChipFiltro("Con filtros · ${repo.clientes.count { it.llevaFiltros }}", soloFiltros) { soloFiltros = !soloFiltros; filtro = null }
                 EstadoCliente.entries.forEach { e ->
                     ChipFiltro("${e.etiqueta} · ${repo.clientes.count { it.estado == e }}", filtro == e) {
                         filtro = if (filtro == e) null else e
+                        soloFiltros = false
                     }
                 }
             }

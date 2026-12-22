@@ -1,5 +1,7 @@
 package com.crystalclear.crm.ui.screens
 
+import com.crystalclear.crm.data.tocanFiltros
+import androidx.compose.material.icons.filled.Autorenew
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
@@ -112,6 +114,7 @@ private class AgendaHoy(
     val porInstalar: List<Cliente>,
     val proximas: List<Cliente>,
     val porVencer: Int,
+    val filtros: Int,
 ) {
     /** Lo que más importa ahora: la llamada que ya toca, si no la más atrasada, si no la siguiente de hoy. */
     val foco: Cliente? = deHoy.firstOrNull()?.takeIf { c ->
@@ -129,6 +132,7 @@ fun HoyScreen(
     onVerLista: () -> Unit,
     onAgregar: () -> Unit,
     onInstalado: (String) -> Unit,
+    onFiltros: () -> Unit = {},
 ) {
     val ahora = rememberAhora()
     val context = LocalContext.current
@@ -147,6 +151,7 @@ fun HoyScreen(
         porInstalar = repo.porInstalar().filter(mios),
         proximas = repo.proximas(ahora).filter(mios),
         porVencer = repo.comprasPorVencer(ahora.toLocalDate()).size,
+        filtros = repo.conFiltros().count { mios(it) && it.tocanFiltros(ahora.toLocalDate()) },
     )
     val c = LocalColoresEstado.current
 
@@ -213,7 +218,21 @@ fun HoyScreen(
 
             // Lo demás: listas compactas que no compiten con las llamadas.
             if (a.porVencer > 0) {
-                item(key = "compras") { AvisoCompras(a.porVencer, onVerLista, Modifier.padding(top = 16.dp)) }
+                item(key = "compras") { 
+                    AvisoAgua(
+                        Icons.Filled.ShoppingCart, if (a.porVencer == 1) "1 compra vence esta semana" else "${a.porVencer} compras vencen esta semana",
+                        "Ver la lista de compra", onVerLista, Modifier.padding(top = 16.dp),
+                    )
+                }
+            }
+            if (a.filtros > 0) {
+                item(key = "filtros") {
+                    AvisoAgua(
+                        Icons.Filled.Autorenew,
+                        if (a.filtros == 1) "A 1 cliente le toca cambio de filtros" else "A ${a.filtros} clientes les toca cambio de filtros",
+                        "Ver cambio de filtros", onFiltros, Modifier.padding(top = 16.dp),
+                    )
+                }
             }
             if (a.sinAgendar.isNotEmpty()) {
                 item(key = "sin-agendar") {
@@ -651,7 +670,7 @@ private fun debajo(c: Cliente, conFecha: Boolean, ahora: LocalDateTime): String 
 }
 
 @Composable
-private fun AvisoCompras(cuantas: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun AvisoAgua(icono: ImageVector, titulo: String, detalle: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalColoresEstado.current
     Tarjeta(modifier, borde = c.aguaFondo, fondo = c.aguaFondo, onClick = onClick) {
         Row(
@@ -659,14 +678,14 @@ private fun AvisoCompras(cuantas: Int, onClick: () -> Unit, modifier: Modifier =
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(Icons.Filled.ShoppingCart, null, tint = c.aguaTexto)
+            Icon(icono, null, tint = c.aguaTexto)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    if (cuantas == 1) "1 compra vence esta semana" else "$cuantas compras vencen esta semana",
+                    titulo,
                     style = MaterialTheme.typography.titleSmall,
                     color = c.aguaTexto,
                 )
-                Text("Ver la lista de compra", style = MaterialTheme.typography.bodySmall, color = c.aguaTexto)
+                Text(detalle, style = MaterialTheme.typography.bodySmall, color = c.aguaTexto)
             }
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = c.aguaTexto)
         }

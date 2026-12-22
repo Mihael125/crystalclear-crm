@@ -142,6 +142,8 @@ data class Cliente(
     val notas: String = "",
     val creadoPor: String = "",
     val creadoEn: LocalDateTime = LocalDateTime.now(),
+    val filtrosCadaMeses: Int = 0, // 0 = sin recordatorio de filtros
+    val ultimoCambioFiltros: LocalDate? = null,
     /** Cómo venía de la nube; null si es nuevo. */
     override val original: CamposNube? = null,
 ) : GuardadoEnNube<Cliente> {
@@ -158,6 +160,7 @@ data class Cliente(
             "ultimaLlamada" to ultimaLlamada?.toString(), "sistemaInstalado" to sistemaInstalado,
             "fechaInstalacion" to fechaInstalacion?.toString(), "notas" to notas, "creadoPor" to creadoPor,
             "creadoEn" to creadoEn.toString(),
+            "filtrosCadaMeses" to filtrosCadaMeses, "ultimoCambioFiltros" to ultimoCambioFiltros?.toString(),
         )
 
     override fun con(cambios: CamposNube): Cliente = deNube(id, campos + cambios)
@@ -174,6 +177,7 @@ data class Cliente(
                 ultimaLlamada = d.fechaHora("ultimaLlamada"), sistemaInstalado = d.texto("sistemaInstalado"),
                 fechaInstalacion = d.fecha("fechaInstalacion"), notas = d.texto("notas"), creadoPor = d.texto("creadoPor"),
                 creadoEn = d.fechaHora("creadoEn") ?: LocalDateTime.now(),
+                filtrosCadaMeses = (d.entero("filtrosCadaMeses") ?: 0).coerceAtLeast(0), ultimoCambioFiltros = d.fecha("ultimoCambioFiltros"),
             )
             return c.copy(original = c.campos)
         }
@@ -219,13 +223,14 @@ data class Proveedor(
     val contacto: String = "",
     val diasEntrega: Int? = null,
     val notas: String = "",
+    val tienda: String = "", // "AMAZON", "SUPPLYHOUSE" o "" si se le pide por mensaje
     /** Cómo venía de la nube; null si es nuevo. */
     override val original: CamposNube? = null,
 ) : GuardadoEnNube<Proveedor> {
     override val campos: CamposNube
         get() = mapOf(
             "nombre" to nombre, "telefono" to telefono, "correo" to correo, "contacto" to contacto,
-            "diasEntrega" to diasEntrega, "notas" to notas,
+            "diasEntrega" to diasEntrega, "notas" to notas, "tienda" to tienda,
         )
 
     override fun con(cambios: CamposNube): Proveedor = deNube(id, campos + cambios)
@@ -235,6 +240,7 @@ data class Proveedor(
             val p = Proveedor(
                 id = id, nombre = d.texto("nombre"), telefono = d.texto("telefono"), correo = d.texto("correo"),
                 contacto = d.texto("contacto"), diasEntrega = d.entero("diasEntrega"), notas = d.texto("notas"),
+                tienda = d.texto("tienda"),
             )
             return p.copy(original = p.campos)
         }
@@ -250,6 +256,7 @@ data class Sistema(
     val codigo: String = "", // código del proveedor, sale de las facturas
     val costo: String = "", // precio de compra por unidad, ya con descuento
     val categoria: String = "Sistemas",
+    val enlace: String = "", // página del producto en la tienda
     /** Cómo venía de la nube; null si es nuevo. */
     override val original: CamposNube? = null,
 ) : GuardadoEnNube<Sistema> {
@@ -259,7 +266,7 @@ data class Sistema(
     override val campos: CamposNube
         get() = mapOf(
             "nombre" to nombre, "proveedorId" to proveedorId, "modelo" to modelo, "activo" to activo,
-            "codigo" to codigo, "costo" to costo, "categoria" to categoria,
+            "codigo" to codigo, "costo" to costo, "categoria" to categoria, "enlace" to enlace,
         )
 
     override fun con(cambios: CamposNube): Sistema = deNube(id, campos + cambios)
@@ -269,7 +276,7 @@ data class Sistema(
             val s = Sistema(
                 id = id, nombre = d.texto("nombre"), proveedorId = d.texto("proveedorId"), modelo = d.texto("modelo"),
                 activo = d["activo"] as? Boolean ?: true, codigo = d.texto("codigo"), costo = d.texto("costo"),
-                categoria = d.texto("categoria").ifEmpty { "Sistemas" },
+                categoria = d.texto("categoria").ifEmpty { "Sistemas" }, enlace = d.texto("enlace"),
             )
             return s.copy(original = s.campos)
         }

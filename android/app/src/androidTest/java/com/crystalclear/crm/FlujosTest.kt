@@ -1,5 +1,6 @@
 package com.crystalclear.crm
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -99,5 +100,14 @@ class FlujosTest {
         esperar("Guadalupe"); tocar("Guadalupe")
         esperar("Registrar llamada")
         tocar("Editar"); esperar("Referido por")
+    }
+
+    @Test fun filtrosAparteYMarcarCambio() {
+        abrir(Pantalla.Filtros)
+        esperar("Elena Castro")
+        pantalla.onAllNodes(hasText("Rosa Medina", substring = true)).assertCountEquals(0)
+        tocar("Ya se cambiaron"); esperar("Sí, hoy"); tocar("Sí, hoy")
+        esperar("Todos están al día")
+        assertEquals(java.time.LocalDate.now(), repo.clientes.first { it.id == "7" }.ultimoCambioFiltros)
     }
 }
