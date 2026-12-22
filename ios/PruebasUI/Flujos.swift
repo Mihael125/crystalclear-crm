@@ -79,4 +79,14 @@ final class Flujos: XCTestCase {
         texto(app, "Guadalupe").tap()
         espera(boton(app, "Registrar llamada"), "la ficha")
     }
+
+    func testFiltrosAparteYMarcarCambio() {
+        let app = abrir("filtros")
+        espera(texto(app, "Elena Castro"), "cliente al que ya le toca")
+        XCTAssertFalse(texto(app, "Rosa Medina").exists, "Quien no tiene recordatorio no debe salir")
+        boton(app, "Ya se cambiaron").firstMatch.tap()
+        espera(boton(app, "Sí, hoy"), "confirmación")
+        boton(app, "Sí, hoy").tap()
+        espera(texto(app, "Todos están al día"), "ya no queda nadie pendiente")
+    }
 }

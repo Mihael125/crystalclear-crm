@@ -50,6 +50,7 @@ private struct AgendaHoy {
     let porInstalar: [Cliente]
     let proximas: [Cliente]
     let porVencer: Int
+    let filtros: Int
 
     /// Lo que más importa ahora: la llamada que ya toca, si no la más atrasada, si no la siguiente de hoy.
     var foco: Cliente? {
@@ -102,7 +103,8 @@ struct HoyView: View {
                          sinAgendar: repo.sinAgendar().filter(mios),
                          porInstalar: repo.porInstalar().filter(mios),
                          proximas: repo.proximas(ahora).filter(mios),
-                         porVencer: repo.comprasPorVencer().count)
+                         porVencer: repo.comprasPorVencer().count,
+                         filtros: repo.conFiltros().filter { mios($0) && $0.tocanFiltros(ahora) }.count)
     }
 
     private func contenido(_ a: AgendaHoy) -> some View {
@@ -165,6 +167,9 @@ struct HoyView: View {
         if !a.porInstalar.isEmpty {
             GrupoClientes(titulo: "Vendidos por instalar", icono: "wrench.and.screwdriver.fill", clientes: a.porInstalar,
                           iconoAccion: "wrench.and.screwdriver.fill", accion: "Marcar instalado") { instalando = $0 }
+        }
+        if a.filtros > 0 {
+            NavigationLink { FiltrosView() } label: { AvisoFiltros(cuantos: a.filtros) }.buttonStyle(AlTocar())
         }
         if !a.proximas.isEmpty {
             GrupoClientes(titulo: "Próximos 7 días", icono: "calendar", clientes: a.proximas, conFecha: true) { registrando = $0.id }
@@ -631,6 +636,7 @@ struct ClientesView: View {
     @EnvironmentObject var repo: Repositorio
     @State private var busqueda = ""
     @State private var filtro: EstadoCliente?
+    @State private var soloFiltros = false
     @State private var agregando = false
 
     var body: some View {
@@ -664,9 +670,10 @@ struct ClientesView: View {
     private var filtros: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Chip(texto: "Todos", seleccionado: filtro == nil) { filtro = nil }
+                Chip(texto: "Todos", seleccionado: filtro == nil && !soloFiltros) { filtro = nil; soloFiltros = false }
+                Chip(texto: "Con filtros · \(repo.clientes.filter(\.llevaFiltros).count)", seleccionado: soloFiltros) { soloFiltros.toggle(); filtro = nil }
                 ForEach(EstadoCliente.allCases) { e in
-                    Chip(texto: "\(e.etiqueta) · \(cuantos(e))", seleccionado: filtro == e) { filtro = filtro == e ? nil : e }
+                    Chip(texto: "\(e.etiqueta) · \(cuantos(e))", seleccionado: filtro == e) { filtro = filtro == e ? nil : e; soloFiltros = false }
                 }
             }
             .padding(.horizontal, 16)
@@ -690,6 +697,7 @@ struct ClientesView: View {
         let palabras: [String] = Organizador.palabras(busqueda)
         let lista: [Cliente] = repo.clientes.filter { c in
             if let filtro, c.estado != filtro { return false }
+            if soloFiltros && !c.llevaFiltros { return false }
             if sinBusqueda { return true }
             if digitos.count >= 3, (c.telefono + " " + c.otroTelefono).filter(\.isNumber).contains(digitos) { return true }
             // Cada palabra debe aparecer en algún dato, sin importar acentos.

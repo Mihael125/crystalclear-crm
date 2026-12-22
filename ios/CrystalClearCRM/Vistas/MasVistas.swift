@@ -67,6 +67,9 @@ struct MasView: View {
             NavigationLink { SistemasView() } label: {
                 Opcion(icono: "shippingbox.fill", titulo: "Catálogo de sistemas", detalle: sistemas + " · nombres y códigos")
             }
+            NavigationLink { FiltrosView() } label: {
+                Opcion(icono: "arrow.triangle.2.circlepath", titulo: "Cambio de filtros", detalle: repo.conFiltros().count == 1 ? "1 cliente con recordatorio" : "\(repo.conFiltros().count) clientes con recordatorio")
+            }
             Button { compraRapida = true } label: {
                 Opcion(icono: "cart.badge.plus", titulo: "Compra rápida", detalle: "Dicta lo que hay que comprar y se acomoda solo")
             }
@@ -278,9 +281,19 @@ struct ProveedoresView: View {
                 .buttonStyle(.plain)
             }
             .listRowBackground(Color.superficie)
+            if repo.esDueno {
+                Section {
+                    ForEach(Tienda.allCases.filter { t in !repo.proveedores.contains { $0.tienda == t.rawValue } }) { t in
+                        Button { repo.guardar(Proveedor(id: UUID().uuidString, nombre: t.nombre, tienda: t.rawValue)) } label: {
+                            Label("Agregar \(t.nombre) con carrito", systemImage: "cart.badge.plus").fontWeight(.semibold).foregroundStyle(Color.marcaTexto)
+                        }
+                    }
+                }
+                .listRowBackground(Color.superficie)
+            }
         }
         .formaTranquila()
-        .overlay { if repo.proveedores.isEmpty { EstadoVacio(icono: "storefront", texto: "Todavía no hay proveedores.") } }
+        .overlay { if repo.proveedores.isEmpty && !repo.esDueno { EstadoVacio(icono: "storefront", texto: "Todavía no hay proveedores.") } }
         .navigationTitle("Proveedores")
         .toolbar {
             if repo.esDueno {
@@ -331,6 +344,12 @@ private struct EditarProveedorView: View {
                             .accessibilityLabel("Días de entrega")
                     }
                 } header: { EncabezadoForma("Datos") }
+                Section {
+                    Picker("Carrito en línea", selection: $proveedor.tienda) {
+                        Text("No, le escribo yo").tag("")
+                        ForEach(Tienda.allCases) { t in Text(t.nombre).tag(t.rawValue) }
+                    }
+                }
                 Section {
                     TextField("Notas", text: $proveedor.notas, axis: .vertical).lineLimit(2...6)
                 } header: { EncabezadoForma("Notas") }
@@ -422,6 +441,24 @@ private struct EditarSistemaView: View {
     @Environment(\.dismiss) private var cerrar
     @State var sistema: Sistema
     @State private var guardado = false
+    @State private var buscando = false
+    @State private var aviso: String?
+
+    private var esAmazon: Bool { repo.proveedor(sistema.proveedorId)?.tienda == Tienda.AMAZON.rawValue }
+
+    /// El enlace corto de "Compartir" se cambia por el del producto; si no se puede, se avisa una vez y se guarda igual.
+    private func guardar() {
+        guard esAmazon, !sistema.enlace.isEmpty, aviso == nil else { repo.guardar(sistema); guardado = true; cerrar(); return }
+        buscando = true
+        Task {
+            sistema.enlace = await Tienda.resolver(sistema.enlace)
+            buscando = false
+            if Tienda.asin(sistema) == nil {
+                aviso = "No encontré el código del producto en ese enlace, así que no irá al carrito. Prueba con el enlace de la página del producto, o toca Guardar otra vez para dejarlo así."
+            } else { repo.guardar(sistema); guardado = true; cerrar() }
+        }
+    }
+
     var body: some View {
         Form {
             Group {
@@ -432,6 +469,13 @@ private struct EditarSistemaView: View {
                     FilaForma("Código del proveedor") {
                         TextField("Agregar", text: $sistema.codigo).textInputAutocapitalization(.characters)
                             .accessibilityLabel("Código del proveedor")
+                    }
+                    if esAmazon || !sistema.enlace.isEmpty {
+                        FilaForma("Enlace del producto") {
+                            TextField("Pega el enlace de Amazon", text: $sistema.enlace).keyboardType(.URL)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel("Enlace del producto")
+                        }
+                        if let aviso { Label(aviso, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Color.alertaTexto) }
                     }
                     CampoTexto("Modelo", $sistema.modelo)
                     CampoTexto("Costo", $sistema.costo).keyboardType(.decimalPad)
@@ -449,7 +493,7 @@ private struct EditarSistemaView: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { cerrar() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Guardar") { repo.guardar(sistema); guardado = true; cerrar() }.disabled(sistema.nombre.isEmpty)
+                Button(buscando ? "Buscando…" : "Guardar", action: guardar).disabled(sistema.nombre.isEmpty || buscando)
             }
         }
         .sensoryFeedback(.success, trigger: guardado)

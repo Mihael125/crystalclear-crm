@@ -327,8 +327,19 @@ final class Repositorio: ObservableObject {
         borrar("clientes", id)
         sincronizarAvisos()
     }
-    func marcarInstalado(_ id: String, sistema: String, fecha: Date) {
+    /// Clientes con recordatorio de filtros, primero al que le toca antes.
+    func conFiltros() -> [Cliente] {
+        clientes.filter(\.llevaFiltros).sorted { ($0.proximoCambioFiltros ?? .distantPast, $0.nombre) < ($1.proximoCambioFiltros ?? .distantPast, $1.nombre) }
+    }
+    func filtrosCambiados(_ id: String, fecha: Date = Date()) {
         guard var c = cliente(id) else { return }
+        c.ultimoCambioFiltros = Fechas.inicioDelDia(fecha)
+        guardar(c)
+    }
+    func marcarInstalado(_ id: String, sistema: String, fecha: Date, filtrosCadaMeses: Int = 0) {
+        guard var c = cliente(id) else { return }
+        c.filtrosCadaMeses = filtrosCadaMeses
+        c.ultimoCambioFiltros = nil
         c.estado = .INSTALADO; c.sistemaInstalado = sistema; c.fechaInstalacion = fecha; c.proximaLlamada = nil
         guardar(c)
     }
@@ -414,7 +425,19 @@ extension Repositorio {
         llamadas = [Llamada(id: "l", clienteId: "1", fecha: d(-2, 11), resultado: .LO_VA_A_CONSULTAR, nota: "Le gustó el precio.", hechaPor: "Dueño Demo")]
         proveedores = [Proveedor(id: "p", nombre: "Proveedor Demo"), Proveedor(id: "q", nombre: "Segundo Proveedor de Agua")]
         sistemas = [Sistema(id: "a", nombre: "Suavizador 1.5 cu ft", proveedorId: "p", codigo: "SUA-15", costo: "$595.54"), Sistema(id: "b", nombre: "Ósmosis inversa IntelliClear RO600 sin tanque", proveedorId: "q", codigo: "RO-600", costo: "$209.00")]
+        clientes += [
+            Cliente(id: "7", nombre: "Elena Castro", telefono: "(832) 555-0177", ciudad: "Cypress", estado: .INSTALADO, asignadoA: "Dueño Demo", sistemaInstalado: "Ósmosis inversa", fechaInstalacion: d(-190, 0), filtrosCadaMeses: 6),
+            Cliente(id: "8", nombre: "Tomás Vega", telefono: "(281) 555-0188", ciudad: "Katy", estado: .INSTALADO, asignadoA: "Ana Demo", sistemaInstalado: "Ósmosis inversa", fechaInstalacion: d(-160, 0), filtrosCadaMeses: 6),
+            Cliente(id: "9", nombre: "Rosa Medina", telefono: "(713) 555-0199", ciudad: "Spring", estado: .INSTALADO, asignadoA: "Dueño Demo", sistemaInstalado: "Suavizador", fechaInstalacion: d(-30, 0)),
+        ]
+        proveedores += [Proveedor(id: "am", nombre: "Amazon", tienda: "AMAZON"), Proveedor(id: "sh", nombre: "SupplyHouse", tienda: "SUPPLYHOUSE")]
+        sistemas += [Sistema(id: "x1", nombre: "Producto de prueba Amazon", proveedorId: "am", costo: "$12.00", categoria: "Conexiones y accesorios", enlace: "https://www.amazon.com/dp/B000000001"),
+                     Sistema(id: "x2", nombre: "Producto sin enlace", proveedorId: "am", categoria: "Conexiones y accesorios"),
+                     Sistema(id: "x3", nombre: "Conexión de prueba 1/2", proveedorId: "sh", codigo: "PRUEBA-1", costo: "$3.50", categoria: "Conexiones y accesorios")]
         compras = [
+            Compra(id: "k5", sistemaId: "x1", cantidad: 2, fechaLimite: d(5, 0), estado: .APROBADA, agregadaPor: "Dueño Demo"),
+            Compra(id: "k6", sistemaId: "x2", cantidad: 1, fechaLimite: d(5, 0), estado: .APROBADA, agregadaPor: "Dueño Demo"),
+            Compra(id: "k7", sistemaId: "x3", cantidad: 4, fechaLimite: d(6, 0), estado: .APROBADA, agregadaPor: "Dueño Demo"),
             Compra(id: "k1", sistemaId: "a", cantidad: 1, clienteId: "5", fechaLimite: d(2, 0), estado: .APROBADA, agregadaPor: "Dueño Demo"),
             Compra(id: "k2", sistemaId: "b", cantidad: 3, fechaLimite: d(6, 0), estado: .APROBADA, agregadaPor: "Dueño Demo"),
             Compra(id: "k3", sistemaId: "b", cantidad: 1, clienteId: "1", fechaLimite: d(4, 0), estado: .POR_APROBAR, agregadaPor: "Ana Demo"),

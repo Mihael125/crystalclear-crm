@@ -213,6 +213,7 @@ private struct ResumenCliente: View {
         VStack(alignment: .leading, spacing: 14) {
             ProximaLlamadaFicha(cliente: cliente)
             AccionesCliente(cliente: cliente)
+            if cliente.llevaFiltros { TarjetaFiltros(cliente: cliente) }
             if cliente.estado == .VENDIDO {
                 Button(action: alInstalar) { Label("Marcar como instalado", systemImage: "wrench.and.screwdriver.fill") }
                     .buttonStyle(BotonPrincipal(color: .verdeFirme))
@@ -257,6 +258,19 @@ private struct ResumenCliente: View {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.textoSecundario)
             }
             .padding(14)
+        }
+    }
+}
+
+/// Selector compartido: "Avisar cambio de filtros" y cada cuánto.
+struct AjusteFiltros: View {
+    @Binding var meses: Int
+    var body: some View {
+        Toggle("Avisarme del cambio de filtros", isOn: Binding(get: { meses > 0 }, set: { meses = $0 ? 6 : 0 }))
+        if meses > 0 {
+            Picker("Cada cuánto", selection: $meses) {
+                ForEach(Array(Set(Filtros.opcionesMeses + [meses])).sorted(), id: \.self) { m in Text(Filtros.cada(m)).tag(m) }
+            }
         }
     }
 }
@@ -1021,6 +1035,11 @@ struct EditarClienteView: View {
         Section {
             CampoTexto("Instalado", $cliente.sistemaInstalado)
             DatePicker("Fecha", selection: Binding(get: { cliente.fechaInstalacion ?? Date() }, set: { cliente.fechaInstalacion = $0 }), displayedComponents: .date)
+            AjusteFiltros(meses: $cliente.filtrosCadaMeses)
+            if cliente.filtrosCadaMeses > 0 {
+                DatePicker("Último cambio", selection: Binding(get: { cliente.ultimoCambioFiltros ?? cliente.fechaInstalacion ?? Date() }, set: { cliente.ultimoCambioFiltros = $0 }),
+                           in: ...Date(), displayedComponents: .date)
+            }
         } header: { EncabezadoForma("Instalación") }
     }
 }
@@ -1033,12 +1052,14 @@ struct InstaladoView: View {
     let cliente: Cliente
     @State private var sistema = ""
     @State private var fecha = Date()
+    @State private var filtros = 0
     @State private var guardado = false
     var body: some View {
         Form {
             Section {
                 CampoTexto("Sistema", $sistema)
                 DatePicker("Fecha", selection: $fecha, displayedComponents: .date)
+                AjusteFiltros(meses: $filtros)
             } header: { EncabezadoForma(cliente.nombre) }
             .listRowBackground(Color.superficie)
         }
@@ -1046,6 +1067,7 @@ struct InstaladoView: View {
         .navigationTitle("Instalado").navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard sistema.isEmpty else { return }
+            filtros = cliente.filtrosCadaMeses
             let comprados = repo.compras.filter { $0.clienteId == cliente.id }.compactMap { repo.sistema($0.sistemaId) }
                 .filter { $0.categoria == "Sistemas" }.map(\.nombre)
             sistema = comprados.isEmpty ? cliente.sistemaInteres : comprados.joined(separator: " + ")
@@ -1053,7 +1075,7 @@ struct InstaladoView: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { cerrar() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Guardar") { repo.marcarInstalado(cliente.id, sistema: sistema, fecha: fecha); guardado = true; cerrar() }
+                Button("Guardar") { repo.marcarInstalado(cliente.id, sistema: sistema, fecha: fecha, filtrosCadaMeses: filtros); guardado = true; cerrar() }
             }
         }
         .sensoryFeedback(.success, trigger: guardado)

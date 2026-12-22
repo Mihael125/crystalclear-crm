@@ -349,6 +349,7 @@ private struct HojaPedido: View {
                     Divider().padding(.horizontal, 14)
                     LineaPedido(linea: l, marcada: marcadas.contains(l.id)) { alMarcar(l) }
                 }
+                if let tienda = Tienda(rawValue: grupo.proveedor.tienda) { BotonCarrito(grupo: grupo, tienda: tienda) }
                 if grupo.total > 0 { pie }
             }
         }
@@ -388,6 +389,40 @@ private struct HojaPedido: View {
         .background(Color.neutroFondo.opacity(0.6))
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 20, bottomTrailingRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Deja el carrito listo en la tienda. No marca nada como comprado: eso se hace después de pagar.
+private struct BotonCarrito: View {
+    let grupo: GrupoProveedor
+    let tienda: Tienda
+    @Environment(\.openURL) private var abrir
+    @State private var copiado = false
+
+    var body: some View {
+        let listas = tienda.reconocidas(grupo).count
+        let faltan = tienda.faltantes(grupo)
+        VStack(alignment: .leading, spacing: 8) {
+            Button { ir() } label: {
+                Label(tienda == .AMAZON ? "Llenar carrito en Amazon" : "Copiar y abrir SupplyHouse", systemImage: "cart.fill")
+            }
+            .buttonStyle(BotonPrincipal()).disabled(listas == 0)
+            if !faltan.isEmpty {
+                Text("No irá al carrito: \(faltan.map(\.sistema.nombre).joined(separator: ", ")). Agrégale \(tienda == .AMAZON ? "el enlace" : "el código") en Más → Catálogo.")
+                    .font(.footnote).foregroundStyle(Color.alertaTexto).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Revisas y pagas en la tienda. Después marca aquí lo que compraste.").font(.footnote).foregroundStyle(Color.textoSecundario)
+        }
+        .padding(14)
+        .alert("Lista copiada", isPresented: $copiado) {
+            Button("Abrir SupplyHouse") { if let u = URL(string: Tienda.paginaSupplyHouse) { abrir(u) } }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("En la página, pégala en el cuadro Paste Your List y toca Add to Cart.") }
+    }
+
+    private func ir() {
+        if tienda == .AMAZON { if let u = Tienda.carritoAmazon(grupo) { abrir(u) } }
+        else { UIPasteboard.general.string = Tienda.listaSupplyHouse(grupo); copiado = true }
     }
 }
 

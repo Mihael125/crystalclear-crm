@@ -148,6 +148,8 @@ extension Cliente: GuardadoEnNube {
         c["ultimaLlamada"] = ValorNube(ultimaLlamada.map { Fechas.texto($0) })
         c["sistemaInstalado"] = .texto(sistemaInstalado)
         c["fechaInstalacion"] = ValorNube(fechaInstalacion.map { Fechas.textoDia($0) })
+        c["filtrosCadaMeses"] = .entero(filtrosCadaMeses)
+        c["ultimoCambioFiltros"] = ValorNube(ultimoCambioFiltros.map { Fechas.textoDia($0) })
         c["notas"] = .texto(notas); c["creadoPor"] = .texto(creadoPor); c["creadoEn"] = .texto(Fechas.texto(creadoEn))
         return c
     }
@@ -162,6 +164,8 @@ extension Cliente: GuardadoEnNube {
         ultimaLlamada = Fechas.leer(d["ultimaLlamada"] as? String)
         sistemaInstalado = texto(d, "sistemaInstalado")
         fechaInstalacion = Fechas.leerDia(d["fechaInstalacion"] as? String)
+        filtrosCadaMeses = max(0, entero(d, "filtrosCadaMeses") ?? 0)
+        ultimoCambioFiltros = Fechas.leerDia(d["ultimoCambioFiltros"] as? String)
         notas = texto(d, "notas"); creadoPor = texto(d, "creadoPor")
         creadoEn = Fechas.leer(d["creadoEn"] as? String) ?? Date()
         original = campos
@@ -171,11 +175,11 @@ extension Cliente: GuardadoEnNube {
 extension Proveedor: GuardadoEnNube {
     var campos: CamposNube {
         ["nombre": .texto(nombre), "telefono": .texto(telefono), "correo": .texto(correo), "contacto": .texto(contacto),
-         "diasEntrega": ValorNube(diasEntrega), "notas": .texto(notas)]
+         "diasEntrega": ValorNube(diasEntrega), "notas": .texto(notas), "tienda": .texto(tienda)]
     }
     init(id: String, datos d: [String: Any]) {
         self.init(id: id, nombre: texto(d, "nombre"), telefono: texto(d, "telefono"), correo: texto(d, "correo"),
-                  contacto: texto(d, "contacto"), diasEntrega: entero(d, "diasEntrega"), notas: texto(d, "notas"))
+                  contacto: texto(d, "contacto"), diasEntrega: entero(d, "diasEntrega"), notas: texto(d, "notas"), tienda: texto(d, "tienda"))
         original = campos
     }
 }
@@ -183,12 +187,12 @@ extension Proveedor: GuardadoEnNube {
 extension Sistema: GuardadoEnNube {
     var campos: CamposNube {
         ["nombre": .texto(nombre), "proveedorId": .texto(proveedorId), "modelo": .texto(modelo), "activo": .logico(activo),
-         "codigo": .texto(codigo), "costo": .texto(costo), "categoria": .texto(categoria)]
+         "codigo": .texto(codigo), "costo": .texto(costo), "categoria": .texto(categoria), "enlace": .texto(enlace)]
     }
     init(id: String, datos d: [String: Any]) {
         self.init(id: id, nombre: texto(d, "nombre"), proveedorId: texto(d, "proveedorId"), modelo: texto(d, "modelo"),
                   activo: d["activo"] as? Bool ?? true, codigo: texto(d, "codigo"), costo: texto(d, "costo"),
-                  categoria: texto(d, "categoria").isEmpty ? "Sistemas" : texto(d, "categoria"))
+                  categoria: texto(d, "categoria").isEmpty ? "Sistemas" : texto(d, "categoria"), enlace: texto(d, "enlace"))
         original = campos
     }
 }
@@ -243,6 +247,9 @@ struct Cliente: Identifiable, Equatable {
     var ultimaLlamada: Date?
     var sistemaInstalado = ""
     var fechaInstalacion: Date?
+    /// 0 = sin recordatorio de filtros.
+    var filtrosCadaMeses = 0
+    var ultimoCambioFiltros: Date?
     var notas = ""
     var creadoPor = ""
     var creadoEn = Date()
@@ -269,6 +276,8 @@ struct Proveedor: Identifiable, Equatable {
     var contacto = ""
     var diasEntrega: Int?
     var notas = ""
+    /// "AMAZON", "SUPPLYHOUSE" o "" si se le pide por mensaje.
+    var tienda = ""
     /// Cómo venía de la nube; nil si es nuevo.
     var original: CamposNube?
 }
@@ -282,6 +291,8 @@ struct Sistema: Identifiable, Equatable, Hashable {
     var codigo = ""
     var costo = ""
     var categoria = "Sistemas"
+    /// Página del producto en la tienda.
+    var enlace = ""
     /// Cómo venía de la nube; nil si es nuevo.
     var original: CamposNube?
     /// "$595.54" → 595.54

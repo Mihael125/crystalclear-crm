@@ -151,6 +151,8 @@ struct DemoView: View {
                 case "registrar": NavigationStack { RegistrarView(clienteId: "1") }
                 case "rapido": NavigationStack { AgregarRapidoView(textoInicial: "Roberto Salinas 832 555 0187, vive en 12345 Oak Hill Dr Tomball TX 77375, quiere ósmosis") }
                 case "captura": NavigationStack { AgregarRapidoView(capturaInicial: CommandLine.arguments.last.map { URL(fileURLWithPath: $0) }) }
+                case "filtros": NavigationStack { FiltrosView() }
+                case "tienda": NavigationStack { ListaView() }.onAppear { repo.compras.removeAll { !["k5", "k6", "k7"].contains($0.id) } }
                 case "intro": IntroView(nombre: "Mihael") {}
                 case "clientes": PrincipalView(alCerrarSesion: {}, pestanaInicial: 1)
                 case "compras": PrincipalView(alCerrarSesion: {}, pestanaInicial: 2)

@@ -19,7 +19,7 @@ jobs:
         working-directory: ios
         run: |
           D=CrystalClearCRM/Datos
-          swiftc $D/Fechas.swift $D/Modelos.swift $D/Logica.swift Pruebas/main.swift -o /tmp/pruebas && /tmp/pruebas || echo "PRUEBAS_FALLARON=1" >> $GITHUB_ENV
+          swiftc $D/Fechas.swift $D/Modelos.swift $D/Logica.swift $D/Tiendas.swift Pruebas/main.swift -o /tmp/pruebas && /tmp/pruebas || echo "PRUEBAS_FALLARON=1" >> $GITHUB_ENV
           swiftc $D/Fechas.swift $D/Modelos.swift $D/Logica.swift $D/Captura.swift PruebasCaptura/main.swift -o /tmp/capturas && /tmp/capturas Pruebas/capturas || echo "PRUEBAS_FALLARON=1" >> $GITHUB_ENV
       - name: Compilar para simulador
         working-directory: ios
@@ -42,7 +42,7 @@ jobs:
           viva() { xcrun simctl spawn $ID launchctl list | grep -q com.crystalclear.crm && echo "VIVA:$1" || { echo "SE_CERRO:$1"; echo "SE_CERRO=1" >> $GITHUB_ENV; }; }
           abrir() { xcrun simctl launch $ID com.crystalclear.crm -demo $1 "$PWD/Pruebas/capturas/formulario.png" >/dev/null; sleep ${3:-4}; viva $2; foto $2; xcrun simctl terminate $ID com.crystalclear.crm || true; }
           xcrun simctl launch $ID com.crystalclear.crm; sleep 12; viva login; foto login; xcrun simctl terminate $ID com.crystalclear.crm
-          for p in hoy cliente captura lista; do abrir $p $p; done
+          for p in hoy filtros clientes lista tienda; do abrir $p $p; done
           xcrun simctl ui $ID appearance dark
           for p in hoy; do abrir $p ${p}_oscuro; done
           xcrun simctl ui $ID appearance light

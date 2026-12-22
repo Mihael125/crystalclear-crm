@@ -149,4 +149,34 @@ igual(lista.map(\.proveedor.nombre).sorted(), ["Safeway", "Sin proveedor"], "lo 
 igual(lista.first { $0.proveedor.id == "sw" }?.lineas.first?.paraInventario, true, "la compra de un cliente eliminado queda para inventario")
 igual(ListaCompra.armar(compras: huerfanas, sistemas: [], proveedores: [], clientes: []).count, 0, "primer arranque vacío")
 
+// MARK: Cambio de filtros
+func instalado(_ fecha: String?, _ meses: Int, ultimo: String? = nil, estado: EstadoCliente = .INSTALADO) -> Cliente {
+    Cliente(id: "f", nombre: "Elena Castro", telefono: "", estado: estado, fechaInstalacion: Fechas.leerDia(fecha), filtrosCadaMeses: meses, ultimoCambioFiltros: Fechas.leerDia(ultimo))
+}
+func toca(_ c: Cliente) -> String? { c.proximoCambioFiltros.map { Fechas.textoDia($0) } }
+igual(toca(instalado("2026-06-25", 6)), "2026-12-25", "6 meses desde la instalación")
+igual(toca(instalado("2026-01-10", 6, ultimo: "2026-07-15")), "2027-01-15", "cuenta desde el último cambio")
+igual(toca(instalado("2026-08-31", 6)), "2027-02-28", "fin de mes")
+igual(toca(instalado("2026-06-25", 0)), nil, "sin recordatorio no toca")
+igual(toca(instalado("2026-06-25", 6, estado: .COTIZADO)), nil, "solo clientes instalados")
+igual(instalado("2026-06-28", 6).tocanFiltros(ahora), true, "avisa 7 días antes"); igual(instalado("2026-06-29", 6).tocanFiltros(ahora), false, "8 días antes todavía no")
+igual(instalado(nil, 6).tocanFiltros(ahora), true, "sin fecha se muestra para completarla")
+var antes = Cliente(id: "a", datos: ["nombre": "Vieja", "estado": "INSTALADO"])
+igual(antes.llevaFiltros, false, "los clientes de antes no reciben recordatorio")
+antes.filtrosCadaMeses = 6; igual(antes.cambios.keys.sorted(), ["filtrosCadaMeses"], "solo se guarda lo que cambió")
+
+// MARK: Tiendas
+for (e, a) in [("https://www.amazon.com/Filtro-Algo/dp/B0ABCD1234/ref=sr_1_1?th=1", "B0ABCD1234"), ("https://www.amazon.com/gp/product/B0ABCD1234?psc=1", "B0ABCD1234"),
+               ("https://www.amazon.com/gp/aw/d/b0abcd1234", "B0ABCD1234")] { igual(Tienda.asin(enlace: e), a, "enlace \(e.suffix(18))") }
+igual(Tienda.asin(enlace: "https://www.amazon.com/s?k=filtro"), nil, "una búsqueda no es un producto")
+igual(Tienda.soloEnlace("Mira esto https://a.co/d/abc123 está bueno"), "https://a.co/d/abc123", "enlace dentro de un texto")
+igual(Tienda.esEnlaceCorto("https://a.co/d/abc123"), true, "enlace corto")
+func linea(_ s: Sistema, _ n: Int) -> LineaLista { LineaLista(sistema: s, cantidad: n, clientes: [], paraInventario: true, fechaLimite: ahora, compras: []) }
+let carrito = GrupoProveedor(proveedor: Proveedor(id: "am", nombre: "Amazon", tienda: "AMAZON"), lineas: [
+    linea(Sistema(id: "1", nombre: "A", proveedorId: "am", enlace: "https://www.amazon.com/dp/B0ABCD1234"), 2), linea(Sistema(id: "2", nombre: "B", proveedorId: "am", codigo: "b0zzzz9999"), 1),
+    linea(Sistema(id: "3", nombre: "Mismo que A", proveedorId: "am", codigo: "B0ABCD1234"), 3), linea(Sistema(id: "4", nombre: "Sin enlace", proveedorId: "am", codigo: "PXE050"), 1)])
+igual(Tienda.carritoAmazon(carrito)?.absoluteString, "https://www.amazon.com/gp/aws/cart/add.html?ASIN.1=B0ABCD1234&Quantity.1=5&ASIN.2=B0ZZZZ9999&Quantity.2=1", "carrito de Amazon")
+igual(Tienda.AMAZON.faltantes(carrito).map(\.sistema.nombre), ["Sin enlace"], "dice cuál no va")
+igual(Tienda.listaSupplyHouse(GrupoProveedor(proveedor: Proveedor(id: "sh", nombre: "S"), lineas: [linea(Sistema(id: "1", nombre: "A", proveedorId: "sh", codigo: " PXE050 "), 4), linea(Sistema(id: "2", nombre: "B", proveedorId: "sh", codigo: "Q-1"), 1), linea(Sistema(id: "3", nombre: "C", proveedorId: "sh"), 1)])), "PXE050, 4\nQ-1, 1", "lista de SupplyHouse")
+
 print(fallas == 0 ? "TODO BIEN" : "\(fallas) FALLAS"); exit(fallas == 0 ? 0 : 1)

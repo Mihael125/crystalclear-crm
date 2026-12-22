@@ -62,6 +62,14 @@ enum Avisos {
             lista.append(Pendiente(id: "llamada-\(c.id)", fecha: antes > ahora ? antes : llamada, titulo: "Toca llamar a \(c.nombre)",
                                    cuerpo: antes > ahora ? "En 15 minutos. Toca para abrir su ficha." : "Es ahora. Toca para abrir su ficha.", clienteId: c.id))
         }
+        // Cambio de filtros: una semana antes, a las 9; si ya falta menos, el mero día.
+        for c in clientes where c.llevaFiltros && !otros.contains(c.asignadoA) {
+            guard let toca = c.proximoCambioFiltros, let antes = Fechas.calendario.date(byAdding: .day, value: -Filtros.diasAviso, to: toca) else { continue }
+            let primero = Seguimiento.a(antes, hora: 9), ultimo = Seguimiento.a(toca, hora: 9)
+            guard let cuando = [primero, ultimo].first(where: { $0 > ahora }) else { continue }
+            lista.append(Pendiente(id: "filtro-\(c.id)", fecha: cuando, titulo: "Cambio de filtros: \(c.nombre)",
+                                   cuerpo: "Le toca el \(Fechas.diaCorto(toca)). Toca para abrir su ficha.", clienteId: c.id))
+        }
         if yo.rol == .DUENO {
             // Un día antes de que venza una compra, a las 9.
             let porDia = Dictionary(grouping: compras.filter { $0.estado == .APROBADA || $0.estado == .POR_APROBAR }) { Fechas.textoDia($0.fechaLimite) }
@@ -83,7 +91,7 @@ enum Avisos {
         let resueltas = clientes.filter { c in
             guard c.estado != .PERDIDO, c.estado != .INSTALADO, let p = c.proximaLlamada else { return true }
             return p > pronto
-        }.map { "llamada-\($0.id)" }
+        }.map { "llamada-\($0.id)" } + clientes.filter { !$0.tocanFiltros(ahora) }.map { "filtro-\($0.id)" }
         centro.removeDeliveredNotifications(withIdentifiers: resueltas)
         centro.getPendingNotificationRequests { viejos in
             let ids = viejos.map(\.identifier)
