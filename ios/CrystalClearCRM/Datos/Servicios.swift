@@ -207,7 +207,11 @@ final class Dictado: ObservableObject {
                 let objeto: AnyObject? = aviso == Notification.Name.AVAudioEngineConfigurationChange ? motor : nil
                 observadores.append(NotificationCenter.default.addObserver(forName: aviso, object: objeto, queue: .main) { [weak self] nota in
                     if (nota.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.ended.rawValue { return }
-                    Task { @MainActor [weak self] in if self?.turno == mio { self?.detener() } }
+                    Task { @MainActor [weak self] in
+                        guard let self, self.turno == mio else { return }
+                        if self.parcial.isEmpty { self.problema = "Se cortó el micrófono. Toca Dictar otra vez." }
+                        self.detener()
+                    }
                 })
             }
         } catch {

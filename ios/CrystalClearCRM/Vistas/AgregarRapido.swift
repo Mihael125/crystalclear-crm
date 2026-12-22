@@ -17,6 +17,7 @@ struct AgregarRapidoView: View {
     @State private var lineas: [LineaCaptura] = []
     @State private var guardado = false
     @State private var dictando = false
+    @State private var confirmarVolver = false
     private let capturaInicial: URL?
 
     init(textoInicial: String = "", capturaInicial: URL? = nil) {
@@ -51,7 +52,7 @@ struct AgregarRapidoView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 PhotosPicker(selection: $elegida, matching: .images) { botonCaptura }
-                    .buttonStyle(AlTocar()).disabled(leyendo)
+                    .buttonStyle(AlTocar()).disabled(leyendo || dictando)
                 if let aviso {
                     Label(aviso, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(Color.alertaTexto)
                 }
@@ -64,7 +65,7 @@ struct AgregarRapidoView: View {
                     .lineLimit(5...12).padding(14)
                     .background(Color.superficie, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.borde))
-                BotonDictar(escuchando: $dictando) { texto = unirDictado(texto, $0) }
+                BotonDictar(escuchando: $dictando) { texto = unirDictado(texto, $0) }.disabled(leyendo)
             }
             .padding(16)
         }
@@ -130,10 +131,13 @@ struct AgregarRapidoView: View {
             if !lineas.isEmpty { textoLeido }
         }
         .scrollContentBackground(.hidden)
+        .confirmationDialog("¿Volver a empezar?", isPresented: $confirmarVolver, titleVisibility: .visible) {
+            Button("Descartar lo leído", role: .destructive) { volver() }
+        } message: { Text("Se pierden los datos que saqué de la captura y tus correcciones.") }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             HStack {
-                Button { borrador = nil; lineas = []; miniatura = nil } label: { CapsulaAccion(texto: "Volver", icono: "chevron.left") }.buttonStyle(AlTocar())
+                Button { if lineas.isEmpty { volver() } else { confirmarVolver = true } } label: { CapsulaAccion(texto: "Volver", icono: "chevron.left") }.buttonStyle(AlTocar())
                 Button {
                     guard !guardado, var b = borrador else { return }
                     b.proximaLlamada = agendar ? fecha : nil
@@ -157,7 +161,7 @@ struct AgregarRapidoView: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(faltan.isEmpty ? "Encontré nombre, teléfono y correo" : "No encontré \(faltan)").font(.subheadline.weight(.semibold))
-                    Text("Compáralo con la captura: a veces confunde una letra o un número.").font(.footnote).foregroundStyle(Color.textoSecundario)
+                    Text((borrador?.otroTelefono.isEmpty ?? true) ? "Compáralo con la captura: a veces confunde una letra o un número." : "Hay más de un teléfono. Revisa que el principal sea el correcto.").font(.footnote).foregroundStyle(Color.textoSecundario)
                 }
             }
         }
@@ -201,6 +205,8 @@ struct AgregarRapidoView: View {
         return f.count < 2 ? f.joined() : f.dropLast().joined(separator: ", ") + " ni " + f[f.count - 1]
     }
 
+    private func volver() { borrador = nil; lineas = []; miniatura = nil }
+
     private func leer(_ datos: Data?) async {
         leyendo = true
         defer { leyendo = false }
@@ -214,7 +220,7 @@ struct AgregarRapidoView: View {
         }
         miniatura = await UIImage(data: datos)?.byPreparingThumbnail(ofSize: CGSize(width: 300, height: 300 * 1.4))
         lineas = leidas
-        organizar(Captura.cliente(leidas))
+        organizar(Captura.cliente(leidas, equipo: repo.miembros))
     }
 
     private func organizar(_ leido: Cliente?) {

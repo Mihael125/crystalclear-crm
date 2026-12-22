@@ -27,4 +27,10 @@ igual(Captura.cliente(l(["Nombre", "José", "Apellido", "Ruiz", "Tel", "71355501
 igual(Captura.cliente(l(["Ana Torres", "ana.torres@gmail.con"])).correo, "ana.torres@gmail.com", "correo con .con")
 igual(Captura.cliente(l(["Search", "Messages", "Today", "832 555 0100"])).nombre, "", "no inventa un nombre")
 igual(Captura.cliente(l(["Order 12345678901234", "Total $1,234.00"])).telefono, "", "no inventa un teléfono")
+let dos = Captura.cliente(l(["Leads", "Marta Ruiz", "(832) 555-0101", "Pedro Gómez", "(713) 555-0202", "pedro.gomez@gmail.com"]))
+igual(dos.nombre, "Pedro Gómez", "dos personas: nombre"); igual(dos.telefono, "(713) 555-0202", "dos personas: su teléfono")
+let yo = [Miembro(id: "m@x.com", nombre: "Mihael Pérez", correo: "m@x.com", rol: .DUENO, telefono: "832 555 0999")]
+let chat = Captura.cliente(l(["Carmen Ortiz", "Hola, soy Mihael de CrystalClear", "Mi número es 832-555-0999 o m@x.com", "346 555 0133"]), equipo: yo)
+igual(chat.nombre, "Carmen Ortiz", "no toma tu nombre"); igual(chat.telefono, "(346) 555-0133", "no toma tu teléfono"); igual(chat.correo, "", "no toma tu correo")
+igual(Captura.cliente(l(["Contact me anytime", "346 555 0133"])).nombre, "", "frase no es nombre")
 print(fallas == 0 ? "CAPTURAS BIEN" : "\(fallas) FALLAS EN CAPTURAS"); exit(fallas == 0 ? 0 : 1)

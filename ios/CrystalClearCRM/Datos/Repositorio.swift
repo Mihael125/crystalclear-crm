@@ -48,7 +48,7 @@ final class Repositorio: ObservableObject {
             let doc = try await empresa.collection("miembros").document(correo).getDocument()
             if doc.exists, let datos = doc.data() {
                 // Las reglas piden activo == true: sin eso no se podría leer nada.
-                guard (datos["activo"] as? Bool) == true else { return .sinAcceso(correo) }
+                guard (datos["activo"] as? Bool) == true else { return doc.metadata.isFromCache ? .error(Self.sinInternet) : .sinAcceso(correo) }
                 yo = Miembro(id: correo, datos: datos)
             } else {
                 // Sin internet no se puede saber si es la primera vez, y crear al Dueño se quedaría esperando para siempre.
@@ -199,7 +199,7 @@ final class Repositorio: ObservableObject {
             if e.code == FirestoreErrorCode.notFound.rawValue { texto = Self.yaNoExiste }
         }
         let mensaje = texto
-        Task { @MainActor [weak self] in if self?.sesionId != nil { self?.problema = mensaje } }
+        Task { @MainActor [weak self] in if self?.sesionId != nil { self?.avisar(mensaje) } }
     }
     nonisolated private static let yaNoExiste = "Eso ya no existe: lo eliminaron desde otro teléfono."
 
@@ -308,6 +308,9 @@ final class Repositorio: ObservableObject {
             }
             if !cargadas.contains("miembros") { avisar("El equipo todavía se está cargando. Inténtalo otra vez en un momento."); return }
             guard Miembro.correoValido(m.id) else { avisar("Ese correo no está bien escrito. Revísalo y agrégalo otra vez."); return }
+        }
+        if let actual, m.cambios["nombre"] != nil, actual.nombre != m.nombre, !cargadas.contains("clientes") {
+            avisar("Los clientes todavía se están cargando. Inténtalo otra vez en un momento."); return
         }
         escribir("miembros", m)
         // Los clientes guardan el nombre del encargado: si cambia de nombre, siguen siendo suyos.

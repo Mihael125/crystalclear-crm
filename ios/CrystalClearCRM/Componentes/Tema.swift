@@ -252,7 +252,7 @@ struct BotonDictar: View {
         }
         .animation(sinMovimiento ? nil : .snappy(duration: 0.28), value: dictado.escuchando)
         .onChange(of: dictado.escuchando) { _, v in escuchando.wrappedValue = v }
-        .onDisappear { dictado.detener() }
+        .onDisappear { dictado.detener(); escuchando.wrappedValue = false }
     }
 
     private var oyendo: some View {

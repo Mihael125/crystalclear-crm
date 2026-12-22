@@ -53,15 +53,27 @@ enum Captura {
 
     // MARK: Entender los datos
 
-    static func cliente(_ lineas: [LineaCaptura]) -> Cliente {
+    /// `equipo`: sus nombres, teléfonos y correos salen en las conversaciones, pero no son del cliente.
+    static func cliente(_ lineas: [LineaCaptura], equipo: [Miembro] = []) -> Cliente {
         let limpias = lineas.map { LineaCaptura(id: $0.id, texto: limpiar($0.texto), y: $0.y, alto: $0.alto) }.filter { !$0.texto.isEmpty }
         let todo = limpias.map(\.texto).joined(separator: ", ")
-        let correo = correos(limpias).first ?? ""
-        let tels = telefonos(limpias)
+        let suyos = Set(equipo.map { String($0.telefono.filter(\.isNumber).suffix(10)) })
+        let correosSuyos = Set(equipo.map { $0.correo.lowercased() })
+        func ajenos(_ t: [String]) -> [String] { t.filter { !suyos.contains($0.filter(\.isNumber)) } }
+        let correo = correos(limpias).first { !correosSuyos.contains($0) } ?? ""
+        let quien = nombre(limpias, correo: correo, equipo: equipo)
+        var tels = ajenos(telefonos(limpias))
+        // Si salen varias personas, el teléfono bueno es el que está junto a ese nombre, no el primero de la pantalla.
+        let buscado = Organizador.normalizar(quien)
+        if tels.count > 1, !quien.isEmpty, let i = limpias.firstIndex(where: { Organizador.normalizar($0.texto).contains(buscado) }),
+           let t = ajenos(telefonos(Array(limpias[i...]))).first {
+            tels.removeAll { $0 == t }
+            tels.insert(t, at: 0)
+        }
         // La dirección se busca sin teléfonos ni correos, para que sus números no confundan.
         let sinContacto = limpias.filter { !etiquetas.contains(Organizador.palabras($0.texto).joined(separator: " ")) }.map { quitar(reTelefono, de: quitar(reCorreo, de: $0.texto)) }.joined(separator: ", ")
         let base = Organizador.cliente(sinContacto)
-        return Cliente(id: UUID().uuidString, nombre: nombre(limpias, correo: correo), telefono: tels.first ?? "",
+        return Cliente(id: UUID().uuidString, nombre: quien, telefono: tels.first ?? "",
                        otroTelefono: tels.dropFirst().first ?? "", correo: correo, direccion: base.direccion, ciudad: base.ciudad,
                        origen: Organizador.origen(todo), sistemaInteres: Organizador.interes(todo))
     }
@@ -87,7 +99,7 @@ enum Captura {
     private static let reTelefono = try! NSRegularExpression(pattern: #"(?<!\d)(?:\+?1[\s.\-]*)?\(?([2-9]\d{2})\)?[\s.\-]*([2-9]\d{2})[\s.\-]*(\d{4})(?!\d)"#)
     private static let reCorreo = try! NSRegularExpression(pattern: #"[A-Za-z0-9._%+\-]+\s?@\s?[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}"#)
     private static let reEtiquetaNombre = try! NSRegularExpression(
-        pattern: #"^(?:nombre completo|nombre y apellidos?|nombre del cliente|full[ _]?name|first[ _]?name|nombres?|name|cliente|customer|contacto|contact|(?:de|from)(?=\s*:))\b\s*[:\-]?\s*(.*)$"#, options: [.caseInsensitive])
+        pattern: #"^(?:nombre completo|nombre y apellidos?|nombre del cliente|full[ _]?name|first[ _]?name|nombres?|name|(?:cliente|customer|contacto|contact)(?=\s*(?::|$))|(?:de|from)(?=\s*:))\b\s*[:\-]?\s*(.*)$"#, options: [.caseInsensitive])
     private static let reEtiquetaApellido = try! NSRegularExpression(pattern: #"^(?:last[ _]?name|apellidos?)\s*[:\-]?\s*(.*)$"#, options: [.caseInsensitive])
     private static let rePresentacion = try! NSRegularExpression(
         pattern: #"\b(?:[Mm]e llamo|[Mm]i nombre es|[Ss]oy|[Mm]y name is|[Tt]his is|I am|I['’]m)\s+([A-ZÁÉÍÓÚÑ][\p{L}'’\-]+(?:\s+(?:(?:de|del|la|los)\s+)*[A-ZÁÉÍÓÚÑ][\p{L}'’\-]+){0,3})"#)
@@ -145,9 +157,15 @@ enum Captura {
         return salida
     }
 
-    static func nombre(_ lineas: [LineaCaptura], correo: String) -> String {
+    static func nombre(_ lineas: [LineaCaptura], correo: String, equipo: [Miembro] = []) -> String {
+        let delEquipo = equipo.map { Set(Organizador.palabras($0.nombre)) }.filter { !$0.isEmpty }
+        /// "Mihael" o "Mihael Pérez" es del equipo; "Mihael López" puede ser un cliente.
+        func esDelEquipo(_ t: String) -> Bool {
+            let p = Set(Organizador.palabras(t))
+            return !p.isEmpty && delEquipo.contains { p.isSubset(of: $0) }
+        }
         // 1. Formularios: "Nombre: …" en el mismo renglón, al lado o abajo.
-        if var n = conEtiqueta(reEtiquetaNombre, lineas) {
+        if var n = conEtiqueta(reEtiquetaNombre, lineas), !esDelEquipo(n) {
             if !n.contains(" "), let ap = conEtiqueta(reEtiquetaApellido, lineas) { n += " " + ap }
             return bonito(n)
         }
@@ -160,7 +178,8 @@ enum Captura {
                 palabras.append(p)
             }
             while let u = palabras.last, particulas.contains(Organizador.normalizar(u)) { palabras.removeLast() }
-            if !palabras.isEmpty { return bonito(palabras.joined(separator: " ")) }
+            let n = palabras.joined(separator: " ")
+            if !palabras.isEmpty && !esDelEquipo(n) { return bonito(n) }
         }
         // 3. Lo que más parece un nombre: letra grande, arriba, cerca del teléfono o parecido al correo.
         let usuario = Organizador.normalizar(correo.split(separator: "@").first.map(String.init) ?? "")
@@ -169,7 +188,7 @@ enum Captura {
         var mejor: (texto: String, puntos: Double)?
         for (i, l) in lineas.enumerated() {
             let t = quitar(reTelefono, de: quitar(reCorreo, de: l.texto)).trimmingCharacters(in: CharacterSet(charactersIn: " ,:;-()<>"))
-            guard pareceNombre(t, minimo: 1) else { continue }
+            guard pareceNombre(t, minimo: 1), !esDelEquipo(t) else { continue }
             let palabras = Organizador.palabras(t)
             let enCorreo = palabras.contains { $0.count >= 3 && usuario.contains($0) }
             if palabras.count == 1 && !enCorreo { continue }
