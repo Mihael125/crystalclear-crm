@@ -17,6 +17,9 @@ import com.crystalclear.crm.data.EstadoCliente
 import com.crystalclear.crm.data.EstadoCompra
 import com.crystalclear.crm.data.Repositorio
 import com.crystalclear.crm.ui.theme.CrystalClearTema
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -72,6 +75,20 @@ class FlujosTest {
         pantalla.waitUntilAtLeastOneExists(hasContentDescription("Marcar como comprado", substring = true), 8000)
         pantalla.onAllNodesWithContentDescription("Marcar como comprado", substring = true).onFirst().performScrollTo().performClick()
         pantalla.waitUntil(8000) { repo.compras.count { it.estado == EstadoCompra.COMPRADA } == antes + 1 }
+    }
+
+    @Test fun avisoNoBorraLaNota() {
+        repo.cargarDemo()
+        var aviso by mutableStateOf<String?>(null)
+        pantalla.setContent { CrystalClearTema { App(repo, aviso, onAbierto = { aviso = null }, inicial = Pantalla.Registrar("1")) {} } }
+        pantalla.waitUntilAtLeastOneExists(hasSetTextAction(), 8000)
+        pantalla.onAllNodes(hasSetTextAction()).onFirst().performScrollTo().performTextInput("Nota importante")
+        pantalla.runOnIdle { aviso = "2" }
+        pantalla.waitForIdle()
+        esperar("Nota importante")
+        tocar("Contestó"); tocar("Guardar")
+        esperar("María de León")
+        assertEquals(null, aviso)
     }
 
     @Test fun pestanasYFicha() {

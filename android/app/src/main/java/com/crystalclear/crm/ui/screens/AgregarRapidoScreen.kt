@@ -314,8 +314,13 @@ private fun Entrada(
             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        val contexto = LocalContext.current
         BotonCaptura(leyendo) {
-            elegir.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            try {
+                elegir.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            } catch (e: android.content.ActivityNotFoundException) {
+                android.widget.Toast.makeText(contexto, "Este teléfono no tiene una app para elegir fotos.", android.widget.Toast.LENGTH_LONG).show()
+            }
         }
         if (aviso != null) AvisoAlerta(aviso)
         Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

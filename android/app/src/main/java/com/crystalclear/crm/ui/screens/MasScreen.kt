@@ -166,7 +166,12 @@ fun MasScreen(
             }
         }
         item(key = "salir") {
-            Tarjeta(modifier = Modifier.padding(top = 12.dp), onClick = onCerrarSesion) {
+            var saliendo by remember { mutableStateOf(false) }
+            if (saliendo) DialogoConfirmar(
+                titulo = "¿Cerrar sesión?", texto = "Necesitas internet para volver a entrar, y dejarás de recibir avisos.", accion = "Cerrar sesión",
+                onConfirmar = { saliendo = false; onCerrarSesion() }, onCancelar = { saliendo = false },
+            )
+            Tarjeta(modifier = Modifier.padding(top = 12.dp), onClick = { saliendo = true }) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,

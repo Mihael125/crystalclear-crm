@@ -222,7 +222,7 @@ fun ClienteScreen(
     val cl = repo.cliente(clienteId)
     if (cl == null) {
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-            EstadoVacio(Icons.Outlined.Person, "Este cliente ya no existe.")
+            EstadoVacio(Icons.Outlined.Person, if (repo.nube?.llego("clientes") == false) "Cargando…" else "Este cliente ya no existe.")
         }
         return
     }

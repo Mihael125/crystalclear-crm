@@ -171,7 +171,9 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        abrirCliente = intent.getStringExtra("clienteId")
+        // Volver desde "Recientes" repite el aviso viejo: ese ya no cuenta.
+        val deHistorial = intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        abrirCliente = if (savedInstanceState == null && !deHistorial) intent.getStringExtra("clienteId") else null
         val nube = Nube(repo)
         this.nube = nube
         repo.nube = nube
@@ -252,8 +254,17 @@ fun App(
     // Lo que se cierra empieza limpio la próxima vez.
     fun atras() { if (pila.size > 1) guardadas.removeState(pila.removeAt(pila.lastIndex).toString()) }
     fun pestana(p: Pantalla) { pila.clear(); pila.add(p) }
-    LaunchedEffect(abrirCliente) {
-        if (abrirCliente != null) { if (pila.last() != Pantalla.Cliente(abrirCliente)) ir(Pantalla.Cliente(abrirCliente)); onAbierto() }
+    // Si se toca un aviso a media captura de datos, la ficha espera: abrirla encima borraría lo escrito.
+    val enForma = actual is Pantalla.Registrar || actual is Pantalla.EditarCliente || actual is Pantalla.Instalado ||
+        actual is Pantalla.EditarCompra || actual == Pantalla.AgregarRapido || actual == Pantalla.CompraRapida || actual == Pantalla.Perfil
+    LaunchedEffect(abrirCliente, enForma) {
+        val id = abrirCliente ?: return@LaunchedEffect
+        if (enForma) {
+            Toast.makeText(context, "Termina o cierra esto y te abro la ficha.", Toast.LENGTH_LONG).show()
+            return@LaunchedEffect
+        }
+        if (pila.last() != Pantalla.Cliente(id)) ir(Pantalla.Cliente(id))
+        onAbierto()
     }
     // Un doble toque en "guardar" no debe cerrar también la pantalla de abajo.
     fun cerrar(p: Pantalla) { if (pila.last() == p) atras() }
@@ -264,6 +275,8 @@ fun App(
     }
 
     BackHandler(enabled = pila.size > 1) { atras() }
+    // La X hace lo mismo que el botón de atrás del teléfono: si hay algo sin guardar, pregunta.
+    val atrasSistema = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
 
     repo.problema?.let { mensaje ->
         androidx.compose.material3.AlertDialog(
@@ -302,7 +315,7 @@ fun App(
                         navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
                     ),
                     navigationIcon = {
-                        IconButton(::atras) {
+                        IconButton({ atrasSistema?.onBackPressed() ?: atras() }) {
                             val cerrar = actual is Pantalla.Registrar || actual == Pantalla.AgregarRapido || actual == Pantalla.CompraRapida ||
                                 actual is Pantalla.EditarCliente || actual is Pantalla.Instalado || actual is Pantalla.EditarCompra
                             Icon(if (cerrar) Icons.Outlined.Close else Icons.AutoMirrored.Outlined.ArrowBack,
@@ -429,7 +442,9 @@ fun App(
                     onAgregarCompra = { if (pila.last() == pantalla) { atras(); ir(Pantalla.EditarCompra(null, pantalla.id)) } },
                 ) { proxima, _ ->
                     if (proxima != null && pila.last() == pantalla) {
-                        Toast.makeText(context, "Te aviso: ${Formato.diaYHora(proxima)}", Toast.LENGTH_SHORT).show()
+                        val conAvisos = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+                        val texto = if (conAvisos) "Te aviso: ${Formato.diaYHora(proxima)}" else "Llamada agendada. Activa las notificaciones de la app para recibir el aviso."
+                        Toast.makeText(context, texto, Toast.LENGTH_LONG).show()
                     }
                     cerrar(pantalla)
                 }
