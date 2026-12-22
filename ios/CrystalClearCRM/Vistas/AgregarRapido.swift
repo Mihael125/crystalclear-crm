@@ -83,7 +83,7 @@ struct AgregarRapidoView: View {
             .frame(width: 48, height: 48)
             VStack(alignment: .leading, spacing: 3) {
                 Text(leyendo ? "Leyendo la captura…" : "Leer una captura de pantalla").font(.subtitulo)
-                Text("Saca el nombre, el teléfono y el correo").font(.subheadline)
+                Text("Saca nombre, teléfono y correo").font(.subheadline)
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
@@ -107,29 +107,33 @@ struct AgregarRapidoView: View {
                 .listRowBackground(Color.alertaFondo)
             }
             if !lineas.isEmpty { resumenCaptura }
-            Section("Datos") {
+            Section {
                 CampoTexto("Nombre", campo(\.nombre))
                 CampoTexto("Teléfono", campo(\.telefono)).keyboardType(.phonePad)
                 if !(borrador?.otroTelefono.isEmpty ?? true) { CampoTexto("Otro teléfono", campo(\.otroTelefono)).keyboardType(.phonePad) }
-                CampoTexto("Correo", campo(\.correo)).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                // Completo y en varias líneas si hace falta: hay que poder compararlo letra por letra.
+                FilaForma("Correo") {
+                    TextField("Agregar", text: Binding(get: { borrador?.correo ?? "" }, set: { borrador?.correo = $0.filter { !$0.isWhitespace } }), axis: .vertical)
+                        .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel("Correo")
+                }
                 CampoTexto("Dirección", campo(\.direccion))
                 CampoTexto("Ciudad", campo(\.ciudad))
                 CampoTexto("Origen", campo(\.origen))
                 CampoTexto("Referido por", campo(\.referidoPor))
                 CampoTexto("Sistema", campo(\.sistemaInteres))
-            }
-            Section("Primera llamada") {
+            } header: { EncabezadoForma("Datos") }
+            Section {
                 Toggle("Agendar y avisarme", isOn: $agendar)
                 if agendar { DatePicker("Cuándo", selection: $fecha) }
-            }
-            Section("Notas") { TextField("Notas", text: campo(\.notas), axis: .vertical).lineLimit(3...8) }
+            } header: { EncabezadoForma("Primera llamada") }
+            Section { TextField("Notas", text: campo(\.notas), axis: .vertical).lineLimit(3...8) } header: { EncabezadoForma("Notas") }
             if !lineas.isEmpty { textoLeido }
         }
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             HStack {
-                Button("Volver") { borrador = nil; lineas = []; miniatura = nil }.buttonStyle(.bordered).controlSize(.large)
+                Button { borrador = nil; lineas = []; miniatura = nil } label: { CapsulaAccion(texto: "Volver", icono: "chevron.left") }.buttonStyle(AlTocar())
                 Button {
                     guard !guardado, var b = borrador else { return }
                     b.proximaLlamada = agendar ? fecha : nil
@@ -148,7 +152,8 @@ struct AgregarRapidoView: View {
             HStack(spacing: 12) {
                 if let miniatura {
                     Image(uiImage: miniatura).resizable().scaledToFill().frame(width: 52, height: 72)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).accessibilityHidden(true)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.borde, lineWidth: 1)).accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(faltan.isEmpty ? "Encontré nombre, teléfono y correo" : "No encontré \(faltan)").font(.subheadline.weight(.semibold))

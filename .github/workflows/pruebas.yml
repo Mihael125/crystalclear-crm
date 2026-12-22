@@ -7,7 +7,7 @@ on:
 jobs:
   probar:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -27,7 +27,7 @@ jobs:
           RCID=$(/usr/libexec/PlistBuddy -c 'Print :REVERSED_CLIENT_ID' GoogleService-Info.plist)
           xcodebuild -project CrystalClearCRM.xcodeproj -scheme CrystalClearCRM -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY=- REVERSED_CLIENT_ID="$RCID" build > xcodebuild.log 2>&1 || true
+            CODE_SIGN_IDENTITY=- REVERSED_CLIENT_ID="$RCID" build-for-testing > xcodebuild.log 2>&1 || true
           grep -E "error:|BUILD" xcodebuild.log | sort -u | head -40
           test -f "build/Build/Products/Debug-iphonesimulator/CrystalClear CRM.app/GoogleService-Info.plist"
       - name: Abrir en el iPhone simulado
@@ -47,5 +47,13 @@ jobs:
           xcrun simctl ui $ID appearance light
           xcrun simctl ui $ID content_size accessibility-medium
           for p in hoy cliente registrar compras; do abrir $p ${p}_grande; done
+      - name: Tocar la app como una persona
+        working-directory: ios
+        run: |
+          ID=$(xcrun simctl list devices booted | grep -oE "[0-9A-F-]{36}" | head -1)
+          xcrun simctl ui $ID content_size large
+          RUN=$(ls build/Build/Products/*.xctestrun)
+          xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$ID" > ui.log 2>&1 || echo "PRUEBAS_FALLARON=1" >> $GITHUB_ENV
+          grep -E "Test Case.*(passed|failed)|error:|Executed" ui.log | sort -u | sed 's/^/FLUJO /'
       - name: Resultado
         run: test -z "$PRUEBAS_FALLARON$SE_CERRO"

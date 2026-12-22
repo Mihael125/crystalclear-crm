@@ -1,0 +1,82 @@
+import XCTest
+
+/// Toca los botones como lo haría una persona, con datos inventados y sin nube.
+final class Flujos: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private func abrir(_ pantalla: String, _ extra: String = "x") -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", pantalla, extra]
+        app.launch()
+        return app
+    }
+    private func espera(_ e: XCUIElement, _ que: String, _ s: TimeInterval = 10) { XCTAssertTrue(e.waitForExistence(timeout: s), "No apareció: \(que)") }
+    private func boton(_ app: XCUIApplication, _ texto: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", texto)).firstMatch
+    }
+    private func texto(_ app: XCUIApplication, _ t: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch
+    }
+
+    func testClienteNuevoEscrito() {
+        let app = abrir("hoy")
+        espera(boton(app, "Cliente nuevo"), "Cliente nuevo"); boton(app, "Cliente nuevo").tap()
+        let campo = app.textViews.firstMatch.waitForExistence(timeout: 5) ? app.textViews.firstMatch : app.textFields.firstMatch
+        campo.tap(); campo.typeText("Pedro Prueba 713 555 0177, vive en Katy")
+        boton(app, "Organizar").tap()
+        espera(boton(app, "Guardar cliente"), "pantalla de revisar")
+        XCTAssertEqual(app.textFields["Teléfono"].value as? String, "(713) 555-0177")
+        boton(app, "Guardar cliente").tap()
+        app.tabBars.buttons["Clientes"].tap()
+        let buscar = app.searchFields.firstMatch
+        espera(buscar, "buscador"); buscar.tap(); buscar.typeText("pedro")
+        espera(texto(app, "Pedro Prueba"), "el cliente guardado")
+    }
+
+    func testRegistrarLlamadaAtrasada() {
+        let app = abrir("hoy")
+        espera(texto(app, "Hace 2 días"), "la llamada atrasada")
+        boton(app, "Registrar llamada: María").tap()
+        espera(boton(app, "Lo va a consultar"), "resultados")
+        XCTAssertFalse(app.buttons["Guardar"].isEnabled, "Guardar debe esperar un resultado")
+        boton(app, "Lo va a consultar").tap()
+        espera(boton(app, "Esposa o esposo"), "con quién consulta")
+        app.buttons["Guardar"].tap()
+        XCTAssertTrue(texto(app, "Hace 2 días").waitForNonExistence(timeout: 8), "Debe salir de Atrasadas")
+    }
+
+    func testVendidoAgregaCompra() {
+        let app = abrir("registrar")
+        espera(app.buttons["Vendido"], "Vendido"); app.buttons["Vendido"].tap()
+        app.buttons["Guardar"].tap()
+        espera(app.alerts.buttons["Agregar compra"], "aviso de vendido"); app.alerts.buttons["Agregar compra"].tap()
+        espera(app.navigationBars["Agregar compra"], "formulario de compra")
+    }
+
+    func testMarcarCompradoYRecibido() {
+        let app = abrir("lista")
+        espera(boton(app, "Marcar como comprado"), "la lista")
+        let antes = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Marcar como comprado")).count
+        boton(app, "Marcar como comprado").tap()
+        sleep(2)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Marcar como comprado")).count, antes - 1)
+        for _ in 0..<3 where !boton(app, "Recibido").isHittable { app.swipeUp() }
+        boton(app, "Recibido").tap()
+    }
+
+    func testEditarCliente() {
+        let app = abrir("cliente")
+        espera(app.buttons["Editar"], "Editar"); app.buttons["Editar"].tap()
+        let nombre = app.textFields["Nombre"]
+        espera(nombre, "campo nombre"); nombre.tap(); nombre.typeText(" Editado")
+        app.navigationBars.buttons["Guardar"].tap()
+        espera(texto(app, "Editado"), "el nombre nuevo en la ficha")
+    }
+
+    func testCambiarPestanasYAbrirCliente() {
+        let app = abrir("hoy")
+        for p in ["Clientes", "Compras", "Lista", "Más", "Clientes"] { espera(app.tabBars.buttons[p], p); app.tabBars.buttons[p].tap() }
+        texto(app, "Guadalupe").tap()
+        espera(boton(app, "Registrar llamada"), "la ficha")
+    }
+}

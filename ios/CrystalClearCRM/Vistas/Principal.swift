@@ -76,7 +76,13 @@ struct HoyView: View {
         .background(Color.fondoApp.ignoresSafeArea())
         .navigationBarHidden(true)
         .navigationDestination(for: String.self) { ClienteView(clienteId: $0) }
-        .overlay(alignment: .bottomTrailing) { BotonAgregar { agregando = true } }
+        .safeAreaInset(edge: .bottom) {
+            // Fijo abajo y no flotando: así nunca tapa los botones de registrar llamada.
+            Button { agregando = true } label: { Label("Cliente nuevo", systemImage: "person.crop.circle.badge.plus") }
+                .buttonStyle(BotonPrincipal())
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(.bar)
+        }
         .sheet(item: Binding(get: { registrando.map { IdTexto(id: $0) } }, set: { registrando = $0?.id })) { x in
             NavigationStack { RegistrarView(clienteId: x.id) }
         }
@@ -113,7 +119,7 @@ struct HoyView: View {
                 seccionesTranquilas(a)
             }
             .padding(16)
-            .padding(.bottom, 92)   // el último elemento queda por encima del botón flotante
+            .padding(.bottom, 8)
         }
     }
 
@@ -134,7 +140,11 @@ struct HoyView: View {
         VStack(alignment: .leading, spacing: 10) {
             TituloSeccion(texto: "Llamadas de hoy", icono: "phone.fill", cuenta: a.deHoy.isEmpty ? nil : a.deHoy.count)
             if a.deHoy.isEmpty {
-                EstadoVacio(icono: "sun.max.fill", texto: "No hay llamadas para hoy.")
+                if repo.clientes.isEmpty {
+                    EstadoVacio(icono: "person.crop.circle.badge.plus", texto: "Toca Cliente nuevo: puedes escribirlo, dictarlo o leerlo de una captura.", titulo: "Agrega tu primer cliente")
+                } else {
+                    EstadoVacio(icono: "sun.max.fill", texto: "No hay llamadas para hoy.")
+                }
             } else {
                 VStack(spacing: 0) {
                     ForEach(a.deHoy) { c in

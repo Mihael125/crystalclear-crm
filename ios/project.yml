@@ -19,7 +19,8 @@ targets:
   CrystalClearCRM:
     type: application
     platform: iOS
-    scheme: {}
+    scheme:
+      testTargets: [PruebasUI]
     sources:
       - CrystalClearCRM
       - path: GoogleService-Info.plist
@@ -54,3 +55,13 @@ targets:
         product: FirebaseFirestore
       - package: GoogleSignIn
         product: GoogleSignIn
+  PruebasUI:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PruebasUI]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.crystalclear.crm.pruebas
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: CrystalClearCRM

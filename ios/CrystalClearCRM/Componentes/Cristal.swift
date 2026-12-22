@@ -113,7 +113,7 @@ struct EtapasVenta: View {
     }
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
-            ForEach(Array(["Contacto", "Cotizado", "Vendido", "Instalado"].enumerated()), id: \.offset) { i, nombre in
+            ForEach(Array(["Contacto", "Decisión", "Vendido", "Instalado"].enumerated()), id: \.offset) { i, nombre in
                 VStack(alignment: .leading, spacing: 5) {
                     Capsule().fill(i <= paso ? Color.cristalClaro : Color.neutroFondo).frame(height: 6)
                     Text(nombre).font(.caption2.weight(i == paso ? .bold : .regular))
