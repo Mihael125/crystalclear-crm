@@ -4,21 +4,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 
 /**
- * Datos de la app en memoria, con ejemplos. En la Fase 1 con Firebase esta clase
- * se cambia por una que lee y escribe en Firestore, sin tocar las pantallas.
+ * Los datos que ven las pantallas. [Nube] los trae de Firestore en tiempo real y guarda los cambios.
+ * Todo se llama desde el hilo principal: las listas son estado de Compose.
  */
 class Repositorio {
-    val miembros = mutableStateListOf(
-        Miembro("m1", "Mihael", "", Rol.DUENO),
-        Miembro("m2", "Luis", "", Rol.EQUIPO),
-    )
+    val miembros = mutableStateListOf<Miembro>()
+    val proveedores = mutableStateListOf<Proveedor>()
+    val sistemas = mutableStateListOf<Sistema>()
+    val clientes = mutableStateListOf<Cliente>()
+    val llamadas = mutableStateListOf<Llamada>()
+    val compras = mutableStateListOf<Compra>()
+    val fotos = mutableStateListOf<FotoProyecto>()
 
-    /** Conexión con Firebase; null mientras no hay sesión (los cambios solo quedan en el teléfono). */
+    /** Conexión con Firebase; null en la demostración (los cambios solo quedan en la pantalla). */
     var nube: Nube? = null
 
     /** Carpeta de la app donde se guardan las fotos de perfil (perfil/<id>.jpg). */
@@ -26,132 +31,78 @@ class Repositorio {
 
     /** Quién inició sesión (id del miembro), o null si nadie. */
     var sesionId by mutableStateOf<String?>(null)
+    /** Mensaje para mostrar cuando un cambio no se pudo guardar. */
+    var problema by mutableStateOf<String?>(null)
+    /** El Dueño quitó el acceso con la app abierta: trae el mensaje completo, y la app cierra la sesión. */
+    var accesoPerdido by mutableStateOf<String?>(null)
+
     val haySesion: Boolean get() = sesionId != null && miembros.any { it.id == sesionId }
-    val usuarioActual: Miembro get() = miembros.firstOrNull { it.id == sesionId } ?: miembros.first()
+    val usuarioActual: Miembro
+        get() = miembros.firstOrNull { it.id == sesionId }
+            ?: Miembro(sesionId ?: "", nube?.nombreDeGoogle ?: "Yo", sesionId ?: "", Rol.EQUIPO)
     val esDueno: Boolean get() = usuarioActual.rol == Rol.DUENO
 
-    val proveedores = mutableStateListOf(
-        Proveedor(
-            "ww", "Waterworld USA", telefono = "281-933-5777", contacto = "Claudia Imamovic",
-            notas = "13550 S Gessner Rd, Missouri City, TX 77489 · waterworldusa.com · Cuenta CRYSCLT-TX24 · " +
-                "Pago inmediato · Devoluciones en 14 días con número de ticket · Daños o faltantes: reportar en 48 h",
-        ),
-        Proveedor(
-            "sw", "Safeway Water", contacto = "Josiah",
-            notas = "18638 Kermier Rd, Hockley, TX 77447 · Pago COD · Se recoge en tienda (Will Call)",
-        ),
-    )
-
-    // Catálogo sacado de las facturas de Waterworld y Safeway (dic. 2026).
-    // Costo = precio por unidad que se paga, ya con descuento. En "modelo" va la descripción
-    // original en inglés para que la compra rápida también entienda esos nombres.
-    val sistemas = mutableStateListOf(
-        // Waterworld USA
-        Sistema("w_soft15", "Suavizador HydroSpring 1.5 cu ft", "ww", "Softener WS1CSM 1.5 cuft resin", codigo = "SYS-HYDROSPRING-L", costo = "$595.54"),
-        Sistema("w_soft10cat", "Suavizador HydroSpring 1.0 cu ft con carbón catalítico", "ww", "Softener WS1CSM 1.0 cuft resin 0.5 catalytic carbon", codigo = "SYS-HYDROSPRING-L-CAT", costo = "$641.87"),
-        Sistema("w_poe", "Filtro casa completa Clack 10x54 con carbón catalítico", "ww", "POE Clack 1.25 in/out 10x54 42 lbs cat carbon whole house", codigo = "SYS-POE-1054-IOTH125-CAT", costo = "$394.15"),
-        Sistema("w_ro600", "Ósmosis inversa IntelliClear RO600 sin tanque", "ww", "IntelliClear RO600 system 600 GPD tankless osmosis", codigo = "SYS-INTELLICLEAR-RO600-01", costo = "$209.00"),
-        Sistema("w_alk", "Filtro alcalino IntelliClear RO600", "ww", "IntelliClear RO600 alkaline filter", codigo = "IC-PCB-ALK", costo = "$22.33", categoria = "Filtros de repuesto"),
-        Sistema("w_bypass", "Válvula bypass Clack WS1", "ww", "Clack WS1 bypass valve", codigo = "CLK-V3006", costo = "$28.99", categoria = "Conexiones y accesorios"),
-        Sistema("w_codo1", "Codo Clack WS1 1\" NPT macho", "ww", "Clack WS1 fitting 1 plastic male threaded elbow", codigo = "CLK-V3007", costo = "$6.98", categoria = "Conexiones y accesorios"),
-        Sistema("w_codo34", "Codos Clack WS1 3/4\"x1\" PVC (par)", "ww", "Clack WS1 fitting 3/4x1 PVC solvent elbow set of two", codigo = "CLK-V300701", costo = "$6.77", categoria = "Conexiones y accesorios"),
-        Sistema("w_cubierta", "Cubierta para clima Clack WS1 blanca", "ww", "Clack WS1 weather cover white", codigo = "CLK-V3175WCW", costo = "$10.93", categoria = "Conexiones y accesorios"),
-        Sistema("w_chaqueta", "Chaqueta negra para tanque 10x54", "ww", "Plastic welded round jacket black 10x54", codigo = "JKT-1054-BK", costo = "$24.65", categoria = "Conexiones y accesorios"),
-        Sistema("w_sal", "Sal en pellets Tru-Soft 40 lb", "ww", "Yellow bag Tru-Soft evaporated sodium pellets salt", codigo = "SALT-NACL-40P", costo = "$8.15", categoria = "Sal"),
-        // Safeway Water
-        Sistema("s_soft15", "Suavizador 1.5 cu ft (tanque de sal 15x17)", "sw", "Water softener 1.5 cuft 10% resin brine tank", codigo = "CCW-150-10%", costo = "$521.29"),
-        Sistema("s_soft25", "Suavizador 2.5 cu ft (tanque de sal 18x40)", "sw", "Water softener 2.5 cuft 10% resin brine tank", codigo = "CCW-250-10%", costo = "$694.37"),
-        Sistema("s_casa15", "Filtro casa completa 1.5 cu ft con carbón catalítico", "sw", "Whole house filter in/out head 1.5 cuft cat carbon", codigo = "CCW-150-NE-CAT", costo = "$350.00"),
-        Sistema("s_casa25", "Filtro casa completa 2.5 cu ft Katalox Light", "sw", "Whole house filter backwashing valve 2.5 cuft Katalox Light", codigo = "CCW-250-IZL", costo = "$628.06"),
-        Sistema("s_mixbed", "Unidad Mixbed (resina + carbón catalítico)", "sw", "Mixbed unit 1 cuft 10% resin 1/2 cuft cat carbon", codigo = "CCW-MIXBED-150", costo = "$550.00"),
-        Sistema("s_ro50", "Ósmosis inversa Hydronix 4 etapas 50 GPD", "sw", "Hydronix 4 stage RO 3/8 complete 50 GPD osmosis", codigo = "HYD-RO-450Q38", costo = "$120.00"),
-        Sistema("s_uv21", "Sistema UV 21 GPM", "sw", "UV system disinfection 21 GPM 1 MNPT ultravioleta", codigo = "SWUV-21E", costo = "$586.57"),
-        Sistema("s_bigblue", "Carcasa Big Blue 20\" gris con kit", "sw", "20 Big Blue grey housing mounting kit wrench", codigo = "HYD-BBGR20-NF", costo = "$66.10", categoria = "Filtros de repuesto"),
-        Sistema("s_sed", "Filtro de sedimento 4.5x20, 20 micras", "sw", "Hydronix NSF sediment filter 4.5 x 20 20M", codigo = "HYD-SDC-45-2020", costo = "$15.55", categoria = "Filtros de repuesto"),
-        Sistema("s_codo1", "Kit codo 1\" NPT macho", "sw", "Fitting kit 1 NPT male threaded elbow", codigo = "KV3007", costo = "$5.27", categoria = "Conexiones y accesorios"),
-        Sistema("s_codo34", "Kit codo 3/4-1\" socket", "sw", "Fitting kit 3/4-1 solv female socket elbow", codigo = "KV3007-01", costo = "$5.27", categoria = "Conexiones y accesorios"),
-        Sistema("s_sal", "Sal en pellets Southwest Salt 40 lb", "sw", "Salt pellets 40lb bags Southwest Salt", codigo = "SWSALT40", costo = "$6.50", categoria = "Sal"),
-    )
-
-    private val hoy: LocalDate = LocalDate.now()
-    private fun hoyA(h: Int, m: Int = 0) = hoy.atTime(h, m)
-
-    val clientes = mutableStateListOf(
-        Cliente(
-            id = "c1", nombre = "María González", telefono = "(281) 555-0142",
-            correo = "maria.g@ejemplo.com", ciudad = "Tomball, TX", origen = "Referido",
-            referidoPor = "Carmen Díaz", sistemaInteres = "Ósmosis inversa IntelliClear RO600 sin tanque",
-            estado = EstadoCliente.COTIZADO, asignadoA = "Mihael", proximaLlamada = hoyA(10),
-            notas = "Agua con mucho sarro. Prefiere que le llamen en la mañana.",
-        ),
-        Cliente(
-            id = "c2", nombre = "José Ramírez", telefono = "(281) 555-0110", ciudad = "Spring, TX",
-            estado = EstadoCliente.POR_LLAMAR, asignadoA = "Mihael",
-            proximaLlamada = hoy.minusDays(1).atTime(16, 0),
-        ),
-        Cliente(
-            id = "c3", nombre = "Ana Torres", telefono = "(832) 555-0133", ciudad = "Humble, TX",
-            estado = EstadoCliente.POR_LLAMAR, asignadoA = "Luis",
-            proximaLlamada = hoy.minusDays(2).atTime(10, 0),
-        ),
-        Cliente(
-            id = "c4", nombre = "Luis Herrera", telefono = "(281) 555-0175", ciudad = "Cypress, TX",
-            estado = EstadoCliente.NUEVO, asignadoA = "Luis", proximaLlamada = hoyA(12, 30),
-        ),
-        Cliente(
-            id = "c5", nombre = "Carmen Díaz", telefono = "(713) 555-0191", ciudad = "Tomball, TX",
-            estado = EstadoCliente.VENDIDO, asignadoA = "Mihael", proximaLlamada = hoyA(16),
-        ),
-    )
-
-    val llamadas = mutableStateListOf(
-        Llamada("l1", "c1", hoy.minusDays(3).atTime(11, 0), ResultadoLlamada.COTIZADO,
-            "Le mandé precio del sistema sin tanque. Lo va a hablar con su esposo.", "Mihael"),
-        Llamada("l2", "c1", hoy.minusDays(7).atTime(17, 0), ResultadoLlamada.CONTESTO,
-            "Interesada, agua con mucho sarro. Pidió cotización.", "Mihael"),
-    )
-
-    val fotos = mutableStateListOf<FotoProyecto>()
-
-    val compras = mutableStateListOf(
-        Compra("k1", "s_casa15", 1, "c5", hoy.plusDays(6), EstadoCompra.POR_APROBAR, "Luis"),
-        Compra("k2", "w_ro600", 1, "c4", hoy.plusDays(3), EstadoCompra.POR_APROBAR, "Luis"),
-        Compra("k3", "w_ro600", 1, "c1", hoy.plusDays(3), EstadoCompra.APROBADA, "Mihael", "Mihael"),
-        Compra("k4", "w_ro600", 1, "c2", hoy.plusDays(4), EstadoCompra.APROBADA, "Mihael", "Mihael"),
-        Compra("k5", "w_alk", 4, null, hoy.plusDays(12), EstadoCompra.APROBADA, "Mihael", "Mihael"),
-        Compra("k6", "s_soft15", 1, "c3", hoy.plusDays(10), EstadoCompra.APROBADA, "Mihael", "Mihael"),
-        Compra("k7", "w_sal", 6, null, hoy.plusDays(5), EstadoCompra.COMPRADA, "Mihael", "Mihael",
-            compradaEn = hoy.minusDays(2)),
-    )
+    fun nuevoId(): String = UUID.randomUUID().toString()
 
     // ---------- Consultas ----------
 
     fun cliente(id: String): Cliente? = clientes.firstOrNull { it.id == id }
     fun sistema(id: String): Sistema? = sistemas.firstOrNull { it.id == id }
     fun proveedor(id: String): Proveedor? = proveedores.firstOrNull { it.id == id }
-    fun llamadasDe(clienteId: String) = llamadas.filter { it.clienteId == clienteId }.sortedByDescending { it.fecha }
-    fun fotosDe(clienteId: String) = fotos.filter { it.clienteId == clienteId }
+    fun llamadasDe(clienteId: String): List<Llamada> = llamadas.filter { it.clienteId == clienteId }.sortedByDescending { it.fecha }
+    fun fotosDe(clienteId: String): List<FotoProyecto> = fotos.filter { it.clienteId == clienteId }
 
-    private fun activos() = clientes.filter {
+    private fun activos(): List<Cliente> = clientes.filter {
         it.estado != EstadoCliente.PERDIDO && it.estado != EstadoCliente.INSTALADO && it.proximaLlamada != null
-    }
+    }.sortedBy { it.proximaLlamada }
 
-    fun atrasadas(ahora: LocalDateTime = LocalDateTime.now()) =
-        activos().filter { it.proximaLlamada!!.toLocalDate().isBefore(ahora.toLocalDate()) }
-            .sortedBy { it.proximaLlamada }
+    fun atrasadas(ahora: LocalDateTime = LocalDateTime.now()): List<Cliente> =
+        activos().filter { it.proximaLlamada!!.toLocalDate() < ahora.toLocalDate() }
 
-    fun llamadasDeHoy(ahora: LocalDateTime = LocalDateTime.now()) =
+    fun llamadasDeHoy(ahora: LocalDateTime = LocalDateTime.now()): List<Cliente> =
         activos().filter { it.proximaLlamada!!.toLocalDate() == ahora.toLocalDate() }
-            .sortedBy { it.proximaLlamada }
 
-    fun comprasPorVencer(hoy: LocalDate = LocalDate.now()) = compras.filter {
-        (it.estado == EstadoCompra.POR_APROBAR || it.estado == EstadoCompra.APROBADA) &&
-            !it.fechaLimite.isAfter(hoy.plusDays(7))
+    /** Desde mañana, los próximos `dias` días. */
+    fun proximas(ahora: LocalDateTime = LocalDateTime.now(), dias: Int = 7): List<Cliente> {
+        val hoy = ahora.toLocalDate()
+        return activos().filter { it.proximaLlamada!!.toLocalDate() > hoy && it.proximaLlamada.toLocalDate() <= hoy.plusDays(dias.toLong()) }
     }
 
-    fun listaDeCompra() = ListaCompra.armar(compras, sistemas, proveedores, clientes)
+    /** Clientes en venta que nadie tiene agendados: se perderían si no salieran en Hoy. */
+    fun sinAgendar(): List<Cliente> = clientes.filter { it.enSeguimiento && it.proximaLlamada == null }.sortedByDescending { it.creadoEn }
+
+    fun porInstalar(): List<Cliente> = clientes.filter { it.estado == EstadoCliente.VENDIDO }.sortedBy { it.nombre }
+
+    fun comprasPorVencer(hoy: LocalDate = LocalDate.now()): List<Compra> = compras.filter {
+        (it.estado == EstadoCompra.POR_APROBAR || it.estado == EstadoCompra.APROBADA) && it.fechaLimite <= hoy.plusDays(7)
+    }
+
+    /** Otro cliente con el mismo teléfono. */
+    fun duplicado(de: Cliente): Cliente? {
+        fun telefonos(c: Cliente) = listOf(c.telefono, c.otroTelefono)
+            .map { t -> t.filter { it.isDigit() }.takeLast(10) }.filter { it.length == 10 }
+        val suyos = telefonos(de)
+        return clientes.firstOrNull { c -> c.id != de.id && telefonos(c).any { it in suyos } }
+    }
+
+    fun listaDeCompra(): List<GrupoProveedor> = ListaCompra.armar(compras, sistemas, proveedores, clientes)
 
     // ---------- Cambios ----------
+
+    /**
+     * Pone el cambio en la lista de la pantalla, encima de lo último que llegó de la nube, y manda solo lo que cambió.
+     * Devuelve false (y avisa) si lo eliminaron mientras se editaba.
+     */
+    private fun <T : GuardadoEnNube<T>> guardar(coleccion: String, x: T, lista: SnapshotStateList<T>): Boolean {
+        val i = lista.indexOfFirst { it.id == x.id }
+        when {
+            i >= 0 -> lista[i] = lista[i].con(x.cambios)
+            x.original == null -> lista.add(x.con(emptyMap()))
+            else -> { problema = YA_NO_EXISTE; return false }
+        }
+        nube?.escribir(coleccion, x)
+        return true
+    }
 
     fun registrarLlamada(
         clienteId: String,
@@ -160,53 +111,148 @@ class Repositorio {
         nota: String,
         ahora: LocalDateTime = LocalDateTime.now(),
     ) {
-        val i = clientes.indexOfFirst { it.id == clienteId }
-        if (i < 0) return
-        val actual = clientes[i]
-        clientes[i] = actual.copy(
-            estado = Seguimiento.nuevoEstado(actual.estado, resultado),
-            ultimaLlamada = ahora,
-            proximaLlamada = proxima,
-        )
-        val llamada = Llamada(UUID.randomUUID().toString(), clienteId, ahora, resultado, nota, usuarioActual.nombre)
+        val c = cliente(clienteId)
+        if (c == null) { problema = YA_NO_EXISTE; return }
+        // Dos toques seguidos en Guardar son una sola llamada.
+        val repetida = llamadas.any {
+            it.clienteId == clienteId && it.resultado == resultado && it.nota == nota && Duration.between(it.fecha, ahora).abs().toMillis() < 3000
+        }
+        if (repetida) return
+        guardarCliente(c.copy(estado = Seguimiento.nuevoEstado(c.estado, resultado), ultimaLlamada = ahora, proximaLlamada = proxima))
+        val llamada = Llamada(nuevoId(), clienteId, ahora, resultado, nota, usuarioActual.nombre)
         llamadas.add(llamada)
-        nube?.guardar(clientes[i])
-        nube?.guardar(llamada)
+        nube?.crear(llamada)
     }
 
     fun agregarCliente(cliente: Cliente) {
-        val nuevo = cliente.copy(creadoPor = usuarioActual.nombre, asignadoA = cliente.asignadoA.ifBlank { usuarioActual.nombre })
-        clientes.add(nuevo)
-        nube?.guardar(nuevo)
+        val yo = usuarioActual.nombre
+        guardarCliente(cliente.copy(creadoPor = yo, asignadoA = cliente.asignadoA.ifEmpty { yo }))
     }
 
-    fun aprobarCompra(id: String) = cambiarCompra(id) {
+    /** Guarda un cliente nuevo o editado (editado = copia del que está en la lista). */
+    fun guardarCliente(c: Cliente) {
+        if (guardar("clientes", c, clientes)) nube?.sincronizarAvisos()
+    }
+
+    fun eliminarCliente(id: String) {
+        llamadas.filter { it.clienteId == id }.forEach { nube?.borrar("llamadas", it.id) }
+        llamadas.removeAll { it.clienteId == id }
+        clientes.removeAll { it.id == id }
+        nube?.borrar("clientes", id)
+        nube?.sincronizarAvisos()
+    }
+
+    fun marcarInstalado(id: String, sistema: String, fecha: LocalDate) {
+        val c = cliente(id)
+        if (c == null) { problema = YA_NO_EXISTE; return }
+        guardarCliente(c.copy(estado = EstadoCliente.INSTALADO, sistemaInstalado = sistema, fechaInstalacion = fecha, proximaLlamada = null))
+    }
+
+    /** Agrega o actualiza un proveedor (mismo id = actualizar). */
+    fun guardarProveedor(p: Proveedor) { guardar("proveedores", p, proveedores) }
+
+    /** Agrega o actualiza un sistema del catálogo. */
+    fun guardarSistema(s: Sistema) { guardar("sistemas", s, sistemas) }
+
+    fun guardarMiembro(m: Miembro) {
+        val actual = miembros.firstOrNull { it.id == m.id }
+        val enlace = nube
+        if (m.original == null && enlace != null) {
+            // Escribirlo encima le cambiaría el rol o le devolvería el acceso sin querer.
+            problema = when {
+                actual != null && actual.activo -> "${actual.nombre} ya está en el equipo con ese correo."
+                actual != null -> "${actual.nombre} ya está en la lista, sin acceso. Dáselo otra vez con el botón de los tres puntos."
+                !enlace.llego("miembros") -> "El equipo todavía se está cargando. Inténtalo otra vez en un momento."
+                !Miembro.correoValido(m.id) -> "Ese correo no está bien escrito. Revísalo y agrégalo otra vez."
+                else -> null
+            }
+            if (problema != null) return
+        }
+        val cambiaNombre = actual != null && "nombre" in m.cambios && actual.nombre != m.nombre
+        if (cambiaNombre && enlace != null && !enlace.llego("clientes")) {
+            problema = "Los clientes todavía se están cargando. Inténtalo otra vez en un momento."
+            return
+        }
+        if (!guardar("miembros", m, miembros)) return
+        // La foto de perfil no va a la nube: vive en este teléfono.
+        val i = miembros.indexOfFirst { it.id == m.id }
+        if (i >= 0 && miembros[i].foto != m.foto) miembros[i] = miembros[i].copy(foto = m.foto)
+        // Los clientes guardan el nombre del encargado: si cambia de nombre, siguen siendo suyos.
+        if (actual != null && cambiaNombre && actual.nombre.isNotEmpty() && miembros.none { it.id != m.id && it.nombre == actual.nombre }) {
+            clientes.filter { it.asignadoA == actual.nombre }.forEach { guardarCliente(it.copy(asignadoA = m.nombre)) }
+        }
+    }
+
+    /** Guarda varias compras de una vez. Las del Dueño quedan aprobadas; las del equipo, por aprobar. */
+    fun agregarCompras(nuevas: List<Compra>) {
+        val yo = usuarioActual
+        val dueno = yo.rol == Rol.DUENO
+        nuevas.forEach { k ->
+            guardarCompra(k.copy(
+                agregadaPor = yo.nombre,
+                estado = if (dueno) EstadoCompra.APROBADA else EstadoCompra.POR_APROBAR,
+                aprobadaPor = if (dueno) yo.nombre else null,
+            ))
+        }
+    }
+
+    fun guardarCompra(k: Compra) {
+        // La aprobaron mientras alguien del equipo la editaba: no se cambia lo aprobado.
+        val actual = compras.firstOrNull { it.id == k.id }
+        if (!esDueno && k.estado == EstadoCompra.POR_APROBAR && k.original != null && actual != null && actual.estado != EstadoCompra.POR_APROBAR) {
+            problema = YA_APROBADA
+            return
+        }
+        if (guardar("compras", k, compras)) nube?.sincronizarAvisos()
+    }
+
+    fun eliminarCompra(id: String) {
+        val k = compras.firstOrNull { it.id == id } ?: return
+        if (!esDueno && k.estado != EstadoCompra.POR_APROBAR) { problema = YA_APROBADA; return }
+        compras.remove(k)
+        nube?.borrar("compras", id)
+        nube?.sincronizarAvisos()
+    }
+
+    /** Cambia el estado solo si la compra sigue como se veía en la pantalla. */
+    private fun cambiarCompra(id: String, desde: EstadoCompra, cambio: (Compra) -> Compra) {
+        compras.firstOrNull { it.id == id && it.estado == desde }?.let { guardarCompra(cambio(it)) }
+    }
+
+    fun regresarALista(id: String) = cambiarCompra(id, EstadoCompra.COMPRADA) { it.copy(estado = EstadoCompra.APROBADA, compradaEn = null) }
+
+    fun aprobarCompra(id: String) = cambiarCompra(id, EstadoCompra.POR_APROBAR) {
         it.copy(estado = EstadoCompra.APROBADA, aprobadaPor = usuarioActual.nombre)
     }
 
-    fun marcarComprado(compraIds: List<String>) = compraIds.forEach { id ->
-        cambiarCompra(id) { it.copy(estado = EstadoCompra.COMPRADA, compradaEn = LocalDate.now()) }
+    fun marcarComprado(ids: List<String>) = ids.forEach { id ->
+        cambiarCompra(id, EstadoCompra.APROBADA) { it.copy(estado = EstadoCompra.COMPRADA, compradaEn = LocalDate.now()) }
     }
 
-    fun marcarRecibido(id: String) = cambiarCompra(id) {
+    fun marcarRecibido(id: String) = cambiarCompra(id, EstadoCompra.COMPRADA) {
         it.copy(estado = EstadoCompra.RECIBIDA, recibidaEn = LocalDate.now(), cantidadRecibida = it.cantidad)
     }
 
-    fun nuevoId(): String = UUID.randomUUID().toString()
-
     // ---------- Sincronización con la nube ----------
 
-    /** Al conectar con Firebase se quitan los datos de ejemplo; lo real llega de la nube. */
-    fun limpiarEjemplos() {
-        clientes.clear(); llamadas.clear(); compras.clear(); fotos.clear()
+    /** Al regresar a la app: avisos al día y, si se cayó la conexión con los datos, se vuelve a pedir. */
+    fun alVolver() { nube?.alVolver() }
+
+    /** Al cerrar sesión no queda nada en la pantalla. */
+    internal fun vaciar() {
+        sesionId = null
+        accesoPerdido = null
+        problema = null
+        miembros.clear(); clientes.clear(); llamadas.clear(); compras.clear(); proveedores.clear(); sistemas.clear(); fotos.clear()
     }
 
-    fun <T> reemplazar(lista: androidx.compose.runtime.snapshots.SnapshotStateList<T>, nuevos: List<T>) {
-        lista.clear(); lista.addAll(nuevos)
+    internal fun <T> reemplazar(lista: SnapshotStateList<T>, nuevos: List<T>) {
+        lista.clear()
+        lista.addAll(nuevos)
     }
 
     /** Los miembros llegan de la nube sin foto: la foto de perfil vive en el teléfono. */
-    fun reemplazarMiembros(nuevos: List<Miembro>) {
+    internal fun reemplazarMiembros(nuevos: List<Miembro>) {
         reemplazar(miembros, nuevos.map { m -> m.copy(foto = fotoPerfilLocal(m.id)) })
     }
 
@@ -215,45 +261,44 @@ class Repositorio {
         return if (f != null && f.exists()) f.absolutePath else ""
     }
 
-    /** Agrega o actualiza un proveedor (mismo id = actualizar). */
-    fun guardarProveedor(p: Proveedor) {
-        val i = proveedores.indexOfFirst { it.id == p.id }
-        if (i >= 0) proveedores[i] = p else proveedores.add(p)
-        nube?.guardar(p)
+    // ---------- Demostración ----------
+
+    /** Datos inventados para revisar las pantallas, sin tocar la nube ni poner avisos. */
+    fun cargarDemo(vacio: Boolean = false) {
+        nube = null
+        vaciar()
+        sesionId = "demo"
+        miembros.add(Miembro("demo", "Dueño Demo", "demo@ejemplo.com", Rol.DUENO))
+        if (vacio) return
+        val hoy = LocalDate.now()
+        fun dia(dias: Long) = hoy.plusDays(dias)
+        fun d(dias: Long, hora: Int) = dia(dias).atTime(hora, 0)
+        miembros.add(Miembro("b", "Ana Demo", "ana@ejemplo.com", Rol.EQUIPO))
+        clientes.addAll(listOf(
+            Cliente("1", "Roberto Salinas", "(832) 555-0187", direccion = "12345 Oak Hill Dr", ciudad = "Tomball, TX 77375", origen = "Referido", referidoPor = "Ana",
+                sistemaInteres = "Ósmosis inversa", estado = EstadoCliente.CONSULTANDO, asignadoA = "Dueño Demo", proximaLlamada = d(0, 18), notas = "Lo consulta con su esposa."),
+            Cliente("2", "María de León", "(281) 555-0111", ciudad = "Cypress", estado = EstadoCliente.COTIZADO, asignadoA = "Ana Demo", proximaLlamada = d(-2, 10)),
+            Cliente("3", "José Ruiz", "(713) 555-0122", ciudad = "Spring", asignadoA = "Dueño Demo"),
+            Cliente("4", "Carmen Ortiz", "(346) 555-0133", ciudad = "Katy", estado = EstadoCliente.POR_LLAMAR, asignadoA = "Dueño Demo", proximaLlamada = d(2, 10)),
+            Cliente("6", "Guadalupe Hernández de la Garza", "(832) 555-0166", ciudad = "The Woodlands, TX 77389", estado = EstadoCliente.POR_LLAMAR, asignadoA = "Dueño Demo", proximaLlamada = d(0, 20)),
+            Cliente("5", "Luis Peña", "(832) 555-0144", ciudad = "Humble", sistemaInteres = "Suavizador", estado = EstadoCliente.VENDIDO, asignadoA = "Dueño Demo"),
+        ))
+        llamadas.add(Llamada("l", "1", d(-2, 11), ResultadoLlamada.LO_VA_A_CONSULTAR, "Le gustó el precio.", "Dueño Demo"))
+        proveedores.addAll(listOf(Proveedor("p", "Proveedor Demo"), Proveedor("q", "Segundo Proveedor de Agua")))
+        sistemas.addAll(listOf(
+            Sistema("a", "Suavizador 1.5 cu ft", "p", codigo = "SUA-15", costo = "$595.54"),
+            Sistema("b", "Ósmosis inversa IntelliClear RO600 sin tanque", "q", codigo = "RO-600", costo = "$209.00"),
+        ))
+        compras.addAll(listOf(
+            Compra("k1", "a", 1, "5", dia(2), EstadoCompra.APROBADA, "Dueño Demo"),
+            Compra("k2", "b", 3, null, dia(6), EstadoCompra.APROBADA, "Dueño Demo"),
+            Compra("k3", "b", 1, "1", dia(4), EstadoCompra.POR_APROBAR, "Ana Demo"),
+            Compra("k4", "a", 2, null, dia(1), EstadoCompra.COMPRADA, "Dueño Demo", compradaEn = dia(-1)),
+        ))
     }
 
-    /** Agrega o actualiza un sistema del catálogo. */
-    fun guardarSistema(s: Sistema) {
-        val i = sistemas.indexOfFirst { it.id == s.id }
-        if (i >= 0) sistemas[i] = s else sistemas.add(s)
-        nube?.guardar(s)
-    }
-
-    fun guardarMiembro(m: Miembro) {
-        val i = miembros.indexOfFirst { it.id == m.id }
-        if (i >= 0) miembros[i] = m else miembros.add(m)
-        nube?.guardar(m)
-    }
-
-    /** Guarda varias compras de una vez. Las del Dueño quedan aprobadas; las del equipo, por aprobar. */
-    fun agregarCompras(nuevas: List<Compra>) {
-        val yo = usuarioActual
-        nuevas.forEach { k ->
-            val compra = k.copy(
-                    agregadaPor = yo.nombre,
-                    estado = if (yo.rol == Rol.DUENO) EstadoCompra.APROBADA else EstadoCompra.POR_APROBAR,
-                    aprobadaPor = if (yo.rol == Rol.DUENO) yo.nombre else null,
-                )
-            compras.add(compra)
-            nube?.guardar(compra)
-        }
-    }
-
-    private fun cambiarCompra(id: String, cambio: (Compra) -> Compra) {
-        val i = compras.indexOfFirst { it.id == id }
-        if (i >= 0) {
-            compras[i] = cambio(compras[i])
-            nube?.guardar(compras[i])
-        }
+    companion object {
+        internal const val YA_NO_EXISTE = "Eso ya no existe: lo eliminaron desde otro teléfono."
+        private const val YA_APROBADA = "El Dueño ya aprobó esa compra. Solo el Dueño puede cambiarla."
     }
 }

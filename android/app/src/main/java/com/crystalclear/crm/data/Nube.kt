@@ -1,12 +1,25 @@
 package com.crystalclear.crm.data
 
+import com.crystalclear.crm.Avisos
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
-import java.time.LocalDate
-import java.time.LocalDateTime
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Conexión con Firebase. Todo vive bajo empresas/crystalclear/…
@@ -15,11 +28,24 @@ import java.time.LocalDateTime
  *  - config/dueno        quién es el Dueño (se crea la primera vez)
  * Los cambios de cualquier teléfono llegan solos a los demás (escuchas en tiempo real),
  * y Firestore guarda todo en el teléfono para que funcione sin internet.
+ * Firestore contesta en el hilo principal, así que las listas del Repositorio solo se tocan ahí.
  */
 class Nube(private val repo: Repositorio) {
     private val db = FirebaseFirestore.getInstance()
     private val empresa = db.collection("empresas").document("crystalclear")
+    private val contexto = FirebaseApp.getInstance().applicationContext
+    private val tareas = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
     private val escuchas = mutableListOf<ListenerRegistration>()
+    /** Colecciones que ya llegaron al menos una vez (del teléfono o de la nube). */
+    private val llegaron = mutableSetOf<String>()
+    /** Firestore apaga una escucha cuando la nube la rechaza; hay que volver a pedirla. */
+    private var escuchasCaidas = false
+    private var verificando = false
+    private var tareaAvisos: Job? = null
+
+    internal val nombreDeGoogle: String? get() = FirebaseAuth.getInstance().currentUser?.displayName?.takeIf { it.isNotBlank() }
+    internal fun llego(coleccion: String): Boolean = coleccion in llegaron
 
     sealed interface Resultado {
         data class Dentro(val correo: String) : Resultado
@@ -27,149 +53,190 @@ class Nube(private val repo: Repositorio) {
         data class Error(val mensaje: String) : Resultado
     }
 
+    /** null si no contestó a tiempo. Sin internet, Firestore contesta con lo guardado en el teléfono o con UNAVAILABLE. */
+    private suspend fun leer(doc: DocumentReference): DocumentSnapshot? = withTimeoutOrNull(ESPERA) { doc.get().await() }
+
     /** Después de entrar con Google: revisa si el correo es del equipo, o lo hace Dueño si es el primero. */
     suspend fun conectar(): Resultado {
         val usuario = FirebaseAuth.getInstance().currentUser ?: return Resultado.Error("No hay sesión de Google.")
         val correo = usuario.email?.lowercase() ?: return Resultado.Error("La cuenta de Google no tiene correo.")
+        val sinInternet = Resultado.Error(SIN_INTERNET)
         return try {
-            val doc = empresa.collection("miembros").document(correo).get().await()
+            val yo: Miembro
+            val miDoc = empresa.collection("miembros").document(correo)
+            val doc = leer(miDoc) ?: return sinInternet
             if (doc.exists()) {
-                if (doc.getBoolean("activo") == false) return Resultado.SinAcceso(correo)
+                // Las reglas piden activo == true: sin eso no se podría leer nada.
+                if (doc.get("activo") != true) return if (doc.metadata.isFromCache) sinInternet else sinAcceso(correo)
+                yo = Miembro.deNube(correo, doc.data.orEmpty())
             } else {
-                val dueno = empresa.collection("config").document("dueno").get().await()
-                if (dueno.exists()) return Resultado.SinAcceso(correo)
+                // Sin internet no se puede saber si es la primera vez, y crear al Dueño se quedaría esperando para siempre.
+                if (doc.metadata.isFromCache) return sinInternet
+                val docDueno = empresa.collection("config").document("dueno")
+                val dueno = leer(docDueno) ?: return sinInternet
+                if (dueno.exists()) return sinAcceso(correo)
+                if (dueno.metadata.isFromCache) return sinInternet
                 // Primera vez: esta persona queda como Dueño y se sube el catálogo.
-                val yo = Miembro(correo, usuario.displayName ?: correo.substringBefore("@"), correo, Rol.DUENO)
-                db.batch()
-                    .set(empresa.collection("config").document("dueno"), mapOf("correo" to correo))
-                    .set(empresa.collection("miembros").document(correo), miembroAMapa(yo))
-                    .commit().await()
+                val nombre = usuario.displayName?.trim().orEmpty().ifEmpty { correo.substringBefore("@") }
+                yo = Miembro(correo, nombre, correo, Rol.DUENO).con(emptyMap())
+                val alta = db.batch().set(docDueno, mapOf("correo" to correo)).set(miDoc, yo.campos).commit()
+                // Se manda enseguida, sin esperar: Firestore respeta el orden, y así no se queda a medias si se va la señal.
                 subirCatalogo()
+                withTimeoutOrNull(ESPERA) { alta.await(); true } ?: return sinInternet
             }
-            repo.limpiarEjemplos()
+            // Desde el primer momento se sabe quién es y si es Dueño, sin esperar la lista del equipo.
+            if (repo.miembros.none { it.id == correo }) repo.miembros.add(yo.copy(foto = repo.fotoPerfilLocal(correo)))
             repo.sesionId = correo
             escuchar()
             Resultado.Dentro(correo)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Resultado.Error(e.message ?: "No se pudo conectar con Firebase.")
+            if ((e as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.UNAVAILABLE) sinInternet
+            else Resultado.Error(e.localizedMessage ?: "No se pudo conectar con Firebase.")
         }
     }
 
-    fun desconectar() {
-        escuchas.forEach { it.remove() }
-        escuchas.clear()
-        FirebaseAuth.getInstance().signOut()
+    /** También quita los avisos que quedaron de cuando sí tenía acceso. */
+    private fun sinAcceso(correo: String): Resultado {
+        Avisos.quitarTodos(contexto)
+        return Resultado.SinAcceso(correo)
     }
 
-    private suspend fun subirCatalogo() {
+    /** Deja de escuchar sin cerrar la sesión: cuando Android destruye la pantalla (por ejemplo, al girarla). */
+    fun soltar() {
+        escuchas.forEach { it.remove() }
+        escuchas.clear()
+        llegaron.clear()
+        escuchasCaidas = false
+        verificando = false
+        tareas.coroutineContext.cancelChildren()
+    }
+
+    /** Cierra la sesión: apaga las escuchas, vacía las listas y quita los avisos del teléfono. */
+    fun desconectar() {
+        soltar()
+        FirebaseAuth.getInstance().signOut()
+        repo.vaciar()
+        Avisos.quitarTodos(contexto)
+    }
+
+    private fun subirCatalogo() {
         val lote = db.batch()
-        repo.proveedores.forEach { lote.set(empresa.collection("proveedores").document(it.id), proveedorAMapa(it)) }
-        repo.sistemas.forEach { lote.set(empresa.collection("sistemas").document(it.id), sistemaAMapa(it)) }
-        lote.commit().await()
+        Catalogo.proveedores.forEach { lote.set(empresa.collection("proveedores").document(it.id), it.campos) }
+        Catalogo.sistemas.forEach { lote.set(empresa.collection("sistemas").document(it.id), it.campos) }
+        lote.commit().addOnFailureListener { revisar(it) }
     }
 
     private fun escuchar() {
         escuchas.forEach { it.remove() }
         escuchas.clear()
-        fun <T> escucha(coleccion: String, convertir: (DocumentSnapshot) -> T?, aplicar: (List<T>) -> Unit) {
+        escuchasCaidas = false
+        fun <T : Any> escucha(coleccion: String, convertir: (String, CamposNube) -> T?, aplicar: (List<T>) -> Unit) {
             escuchas += empresa.collection(coleccion).addSnapshotListener { snap, error ->
-                if (error != null || snap == null) return@addSnapshotListener
-                aplicar(snap.documents.mapNotNull { d -> runCatching { convertir(d) }.getOrNull() })
+                if (repo.sesionId == null) return@addSnapshotListener
+                if (error != null) {
+                    escuchasCaidas = true
+                    verificarAcceso()
+                    return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
+                llegaron += coleccion
+                aplicar(snap.documents.mapNotNull { d -> convertir(d.id, d.data.orEmpty()) })
+                sincronizarAvisos()
             }
         }
-        escucha("miembros", this::mapaAMiembro) { repo.reemplazarMiembros(it) }
-        escucha("clientes", this::mapaACliente) { repo.reemplazar(repo.clientes, it) }
-        escucha("llamadas", this::mapaALlamada) { repo.reemplazar(repo.llamadas, it) }
-        escucha("compras", this::mapaACompra) { repo.reemplazar(repo.compras, it) }
-        escucha("proveedores", this::mapaAProveedor) { repo.reemplazar(repo.proveedores, it) }
-        escucha("sistemas", this::mapaASistema) { repo.reemplazar(repo.sistemas, it) }
+        escucha("miembros", { id, d -> Miembro.deNube(id, d) }) { repo.reemplazarMiembros(it); revisarMiAcceso() }
+        escucha("clientes", { id, d -> Cliente.deNube(id, d) }) { repo.reemplazar(repo.clientes, it) }
+        escucha("llamadas", { id, d -> Llamada.deNube(id, d) }) { repo.reemplazar(repo.llamadas, it) }
+        escucha("compras", { id, d -> Compra.deNube(id, d) }) { repo.reemplazar(repo.compras, it) }
+        escucha("proveedores", { id, d -> Proveedor.deNube(id, d) }) { x -> repo.reemplazar(repo.proveedores, x.sortedBy { it.nombre }) }
+        escucha("sistemas", { id, d -> Sistema.deNube(id, d) }) { repo.reemplazar(repo.sistemas, it) }
+    }
+
+    // ---------- Acceso ----------
+
+    /** Si en la lista del equipo ya no estoy, o estoy sin acceso, se confirma con la nube. */
+    private fun revisarMiAcceso() {
+        if (repo.miembros.firstOrNull { it.id == repo.sesionId }?.activo != true) verificarAcceso()
+    }
+
+    private fun verificarAcceso() {
+        val correo = repo.sesionId ?: return
+        if (verificando) return
+        verificando = true
+        tareas.launch {
+            // Sin internet no se decide nada: se vuelve a revisar al regresar a la app.
+            val doc = try {
+                withTimeoutOrNull(ESPERA) { empresa.collection("miembros").document(correo).get(Source.SERVER).await() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            val vigente = doc != null && doc.exists() && doc.get("activo") == true
+            if (vigente && escuchasCaidas) delay(10_000)
+            verificando = false
+            if (repo.sesionId != correo) return@launch
+            if (doc != null && !vigente) repo.accesoPerdido = "Tu correo $correo ya no tiene acceso. Pídele al Dueño que te lo dé otra vez en Más → Equipo."
+            else if (vigente && escuchasCaidas) escuchar()
+        }
+    }
+
+    fun alVolver() {
+        if (escuchasCaidas) verificarAcceso()
+        sincronizarAvisos()
+    }
+
+    /** Pone al día los avisos del teléfono, un segundo después del último cambio. */
+    fun sincronizarAvisos() {
+        // Con datos a medias se borrarían avisos que sí van.
+        if (repo.sesionId == null || !llegaron.containsAll(NECESARIAS)) return
+        tareaAvisos?.cancel()
+        tareaAvisos = tareas.launch {
+            delay(1000)
+            if (!repo.haySesion) return@launch
+            Avisos.sincronizar(contexto, repo.clientes.toList(), repo.compras.toList(), repo.sistemas.toList(), repo.usuarioActual, repo.miembros.toList())
+        }
     }
 
     // ---------- Guardar (lo llama el Repositorio en cada cambio) ----------
 
-    fun guardar(c: Cliente) { empresa.collection("clientes").document(c.id).set(clienteAMapa(c)) }
-    fun guardar(l: Llamada) { empresa.collection("llamadas").document(l.id).set(llamadaAMapa(l)) }
-    fun guardar(k: Compra) { empresa.collection("compras").document(k.id).set(compraAMapa(k)) }
-    fun guardar(p: Proveedor) { empresa.collection("proveedores").document(p.id).set(proveedorAMapa(p)) }
-    fun guardar(s: Sistema) { empresa.collection("sistemas").document(s.id).set(sistemaAMapa(s)) }
-    fun guardar(m: Miembro) { empresa.collection("miembros").document(m.id).set(miembroAMapa(m)) }
+    /**
+     * Manda solo los campos que cambiaron. Lo nuevo se crea; lo que ya existía se actualiza,
+     * y así un cliente que otro eliminó no reaparece a medias.
+     */
+    internal fun escribir(coleccion: String, x: GuardadoEnNube<*>) {
+        val datos = x.cambios
+        if (datos.isEmpty() || !idValido(x.id)) return
+        val doc = empresa.collection(coleccion).document(x.id)
+        val tarea = if (x.original == null) doc.set(datos, SetOptions.merge()) else doc.update(datos)
+        tarea.addOnFailureListener { revisar(it) }
+    }
 
-    // ---------- Conversión a mapas y de regreso ----------
-    // Las fechas se guardan como texto ISO (2026-12-22T18:00) para que sean fáciles de leer.
+    internal fun crear(l: Llamada) {
+        empresa.collection("llamadas").document(l.id).set(l.campos).addOnFailureListener { revisar(it) }
+    }
 
-    private fun DocumentSnapshot.texto(campo: String) = getString(campo) ?: ""
-    private fun DocumentSnapshot.fechaHora(campo: String) = getString(campo)?.takeIf { it.isNotBlank() }?.let(LocalDateTime::parse)
-    private fun DocumentSnapshot.fecha(campo: String) = getString(campo)?.takeIf { it.isNotBlank() }?.let(LocalDate::parse)
-    private fun DocumentSnapshot.entero(campo: String) = getLong(campo)?.toInt()
+    internal fun borrar(coleccion: String, id: String) {
+        if (idValido(id)) empresa.collection(coleccion).document(id).delete().addOnFailureListener { revisar(it) }
+    }
 
-    private fun miembroAMapa(m: Miembro) = mapOf(
-        "nombre" to m.nombre, "correo" to m.correo, "rol" to m.rol.name, "activo" to m.activo, "telefono" to m.telefono,
-    )
-    private fun mapaAMiembro(d: DocumentSnapshot) = Miembro(
-        id = d.id, nombre = d.texto("nombre"), correo = d.texto("correo").ifBlank { d.id },
-        rol = Rol.valueOf(d.getString("rol") ?: Rol.EQUIPO.name), activo = d.getBoolean("activo") ?: true,
-        telefono = d.texto("telefono"),
-    )
+    /** Firestore cierra la app si el id está vacío o trae "/". */
+    private fun idValido(id: String) = id.isNotEmpty() && '/' !in id
 
-    private fun clienteAMapa(c: Cliente) = mapOf(
-        "nombre" to c.nombre, "telefono" to c.telefono, "otroTelefono" to c.otroTelefono, "correo" to c.correo,
-        "direccion" to c.direccion, "ciudad" to c.ciudad, "origen" to c.origen, "referidoPor" to c.referidoPor,
-        "sistemaInteres" to c.sistemaInteres, "cotizacion" to c.cotizacion, "estado" to c.estado.name,
-        "asignadoA" to c.asignadoA, "proximaLlamada" to c.proximaLlamada?.toString(),
-        "ultimaLlamada" to c.ultimaLlamada?.toString(), "sistemaInstalado" to c.sistemaInstalado,
-        "fechaInstalacion" to c.fechaInstalacion?.toString(), "notas" to c.notas, "creadoPor" to c.creadoPor,
-        "creadoEn" to c.creadoEn.toString(),
-    )
-    private fun mapaACliente(d: DocumentSnapshot) = Cliente(
-        id = d.id, nombre = d.texto("nombre"), telefono = d.texto("telefono"), otroTelefono = d.texto("otroTelefono"),
-        correo = d.texto("correo"), direccion = d.texto("direccion"), ciudad = d.texto("ciudad"), origen = d.texto("origen"),
-        referidoPor = d.texto("referidoPor"), sistemaInteres = d.texto("sistemaInteres"), cotizacion = d.texto("cotizacion"),
-        estado = runCatching { EstadoCliente.valueOf(d.texto("estado")) }.getOrDefault(EstadoCliente.NUEVO),
-        asignadoA = d.texto("asignadoA"), proximaLlamada = d.fechaHora("proximaLlamada"),
-        ultimaLlamada = d.fechaHora("ultimaLlamada"), sistemaInstalado = d.texto("sistemaInstalado"),
-        fechaInstalacion = d.fecha("fechaInstalacion"), notas = d.texto("notas"), creadoPor = d.texto("creadoPor"),
-        creadoEn = d.fechaHora("creadoEn") ?: LocalDateTime.now(),
-    )
+    private fun revisar(e: Exception) {
+        if (repo.sesionId == null) return
+        repo.problema = when ((e as? FirebaseFirestoreException)?.code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED -> "No tienes permiso para ese cambio. Pídeselo al Dueño."
+            FirebaseFirestoreException.Code.NOT_FOUND -> Repositorio.YA_NO_EXISTE
+            else -> "No se pudo guardar: ${e.localizedMessage}"
+        }
+    }
 
-    private fun llamadaAMapa(l: Llamada) = mapOf(
-        "clienteId" to l.clienteId, "fecha" to l.fecha.toString(), "resultado" to l.resultado.name,
-        "nota" to l.nota, "hechaPor" to l.hechaPor,
-    )
-    private fun mapaALlamada(d: DocumentSnapshot) = Llamada(
-        id = d.id, clienteId = d.texto("clienteId"), fecha = d.fechaHora("fecha") ?: LocalDateTime.now(),
-        resultado = ResultadoLlamada.valueOf(d.texto("resultado")), nota = d.texto("nota"), hechaPor = d.texto("hechaPor"),
-    )
-
-    private fun compraAMapa(k: Compra) = mapOf(
-        "sistemaId" to k.sistemaId, "cantidad" to k.cantidad, "clienteId" to k.clienteId,
-        "fechaLimite" to k.fechaLimite.toString(), "estado" to k.estado.name, "agregadaPor" to k.agregadaPor,
-        "aprobadaPor" to k.aprobadaPor, "compradaEn" to k.compradaEn?.toString(), "recibidaEn" to k.recibidaEn?.toString(),
-        "cantidadRecibida" to k.cantidadRecibida,
-    )
-    private fun mapaACompra(d: DocumentSnapshot) = Compra(
-        id = d.id, sistemaId = d.texto("sistemaId"), cantidad = d.entero("cantidad") ?: 1, clienteId = d.getString("clienteId"),
-        fechaLimite = d.fecha("fechaLimite") ?: LocalDate.now(),
-        estado = EstadoCompra.valueOf(d.texto("estado")), agregadaPor = d.texto("agregadaPor"),
-        aprobadaPor = d.getString("aprobadaPor"), compradaEn = d.fecha("compradaEn"), recibidaEn = d.fecha("recibidaEn"),
-        cantidadRecibida = d.entero("cantidadRecibida"),
-    )
-
-    private fun proveedorAMapa(p: Proveedor) = mapOf(
-        "nombre" to p.nombre, "telefono" to p.telefono, "correo" to p.correo, "contacto" to p.contacto,
-        "diasEntrega" to p.diasEntrega, "notas" to p.notas,
-    )
-    private fun mapaAProveedor(d: DocumentSnapshot) = Proveedor(
-        id = d.id, nombre = d.texto("nombre"), telefono = d.texto("telefono"), correo = d.texto("correo"),
-        contacto = d.texto("contacto"), diasEntrega = d.entero("diasEntrega"), notas = d.texto("notas"),
-    )
-
-    private fun sistemaAMapa(s: Sistema) = mapOf(
-        "nombre" to s.nombre, "proveedorId" to s.proveedorId, "modelo" to s.modelo, "activo" to s.activo,
-        "codigo" to s.codigo, "costo" to s.costo, "categoria" to s.categoria,
-    )
-    private fun mapaASistema(d: DocumentSnapshot) = Sistema(
-        id = d.id, nombre = d.texto("nombre"), proveedorId = d.texto("proveedorId"), modelo = d.texto("modelo"),
-        activo = d.getBoolean("activo") ?: true, codigo = d.texto("codigo"), costo = d.texto("costo"),
-        categoria = d.texto("categoria").ifBlank { "Sistemas" },
-    )
+    private companion object {
+        const val ESPERA = 20_000L
+        const val SIN_INTERNET = "No hay internet. Conéctate para entrar la primera vez."
+        val NECESARIAS = setOf("miembros", "clientes", "compras", "sistemas")
+    }
 }

@@ -1,32 +1,24 @@
 package com.crystalclear.crm.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Store
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,18 +26,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.crystalclear.crm.data.Proveedor
 import com.crystalclear.crm.data.Repositorio
 import com.crystalclear.crm.data.Sistema
+import com.crystalclear.crm.ui.components.CampoForma
 import com.crystalclear.crm.ui.components.EstadoVacio
 import com.crystalclear.crm.ui.components.MosaicoIcono
 import com.crystalclear.crm.ui.components.Tarjeta
 import com.crystalclear.crm.ui.components.TituloSeccion
-import com.crystalclear.crm.ui.components.coloresChip
-import com.crystalclear.crm.ui.components.marcaChip
+import com.crystalclear.crm.ui.theme.LocalColoresEstado
 
 // ---------------------------------------------------------------------------
 // Proveedores
@@ -53,144 +49,155 @@ import com.crystalclear.crm.ui.components.marcaChip
 
 @Composable
 fun ProveedoresScreen(repo: Repositorio, padding: PaddingValues) {
+    val vibrar = LocalHapticFeedback.current
     var editando by remember { mutableStateOf<Proveedor?>(null) }
     val puedeEditar = repo.esDueno
 
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (puedeEditar) {
-            item {
-                Button(
-                    { editando = Proveedor(repo.nuevoId(), "") },
-                    Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    Icon(Icons.Outlined.Add, null); Text("  Agregar proveedor")
-                }
+            item(key = "agregar") {
+                BotonCapsula("Agregar proveedor", Icons.Outlined.Add, { editando = Proveedor(id = repo.nuevoId(), nombre = "") })
             }
         }
-        if (repo.proveedores.isEmpty()) item { EstadoVacio(Icons.Outlined.Store, "Todavía no hay proveedores.") }
-        items(repo.proveedores, key = { it.id }) { p ->
-            val n = repo.sistemas.count { it.proveedorId == p.id }
-            Tarjeta(onClick = if (puedeEditar) ({ editando = p }) else null) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MosaicoIcono(Icons.Outlined.Store)
-                    Column(Modifier.weight(1f)) {
-                        Text(p.nombre, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        val detalle = listOf(p.contacto, p.telefono, "$n sistemas").filter { it.isNotBlank() }.joinToString(" · ")
-                        Text(detalle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+        if (repo.proveedores.isEmpty()) {
+            item(key = "vacio") { EstadoVacio(Icons.Outlined.Store, "Todavía no hay proveedores.") }
+        }
+        items(repo.proveedores, key = { "p" + it.id }) { p ->
+            val cuantos = repo.sistemas.count { it.proveedorId == p.id }
+            Tarjeta(onClick = if (puedeEditar) ({ editando = p }) else null) { FilaProveedor(p, cuantos) }
         }
     }
 
     editando?.let { p ->
-        DialogoProveedor(
-            inicial = p,
+        HojaProveedor(
+            p,
             onCancelar = { editando = null },
-            onGuardar = { repo.guardarProveedor(it); editando = null },
+            onGuardar = {
+                editando = null
+                repo.guardarProveedor(it)
+                vibrar.performHapticFeedback(HapticFeedbackType.Confirm)
+            },
         )
     }
 }
 
 @Composable
-private fun DialogoProveedor(inicial: Proveedor, onCancelar: () -> Unit, onGuardar: (Proveedor) -> Unit) {
-    var nombre by remember { mutableStateOf(inicial.nombre) }
-    var contacto by remember { mutableStateOf(inicial.contacto) }
-    var telefono by remember { mutableStateOf(inicial.telefono) }
-    var correo by remember { mutableStateOf(inicial.correo) }
-    var dias by remember { mutableStateOf(inicial.diasEntrega?.toString() ?: "") }
-    var notas by remember { mutableStateOf(inicial.notas) }
-
-    AlertDialog(
-        onDismissRequest = onCancelar,
-        title = { Text(if (inicial.nombre.isBlank()) "Nuevo proveedor" else "Editar proveedor") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(nombre, { nombre = it }, label = { Text("Nombre") }, singleLine = true)
-                OutlinedTextField(contacto, { contacto = it }, label = { Text("Persona de contacto") }, singleLine = true)
-                OutlinedTextField(telefono, { telefono = it }, label = { Text("Teléfono") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
-                OutlinedTextField(correo, { correo = it }, label = { Text("Correo") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-                OutlinedTextField(dias, { dias = it.filter(Char::isDigit) }, label = { Text("Días de entrega") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(notas, { notas = it }, label = { Text("Notas") }, minLines = 2)
+private fun FilaProveedor(p: Proveedor, cuantos: Int) {
+    val c = LocalColoresEstado.current
+    val gris = MaterialTheme.colorScheme.onSurfaceVariant
+    val contacto = listOf(p.contacto, p.telefono).filter { it.isNotBlank() }.joinToString(" · ")
+    Row(
+        Modifier.fillMaxWidth().padding(14.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        MosaicoIcono(Icons.Outlined.Store, c.aguaFondo, c.aguaTexto, tamano = 42.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(p.nombre, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(if (cuantos == 1) "1 sistema" else "$cuantos sistemas", style = MaterialTheme.typography.bodySmall, color = gris)
+            if (contacto.isNotEmpty()) Text(contacto, style = MaterialTheme.typography.bodySmall, color = gris)
+            if (p.notas.isNotBlank()) {
+                Text(p.notas, style = MaterialTheme.typography.bodySmall, color = gris, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onGuardar(inicial.copy(nombre = nombre.trim(), contacto = contacto.trim(), telefono = telefono.trim(),
-                        correo = correo.trim(), diasEntrega = dias.toIntOrNull(), notas = notas.trim()))
-                },
-                enabled = nombre.isNotBlank(),
-            ) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onCancelar) { Text("Cancelar") } },
-    )
+        }
+    }
 }
 
-private val CATEGORIAS = listOf("Sistemas", "Filtros de repuesto", "Conexiones y accesorios", "Sal")
+@Composable
+private fun HojaProveedor(inicial: Proveedor, onCancelar: () -> Unit, onGuardar: (Proveedor) -> Unit) {
+    var p by remember(inicial.id) { mutableStateOf(inicial) }
+    HojaForma(
+        titulo = if (inicial.nombre.isBlank()) "Nuevo proveedor" else "Editar proveedor",
+        accion = "Guardar",
+        habilitado = p.nombre.isNotBlank(),
+        onCancelar = onCancelar,
+        onGuardar = {
+            onGuardar(
+                p.copy(
+                    nombre = p.nombre.trim(),
+                    contacto = p.contacto.trim(),
+                    telefono = p.telefono.trim(),
+                    correo = p.correo.trim(),
+                    notas = p.notas.trim(),
+                ),
+            )
+        },
+    ) {
+        GrupoForma("Datos") {
+            CampoForma("Nombre", p.nombre, { p = p.copy(nombre = it) })
+            CampoForma("Persona de contacto", p.contacto, { p = p.copy(contacto = it) })
+            CampoForma("Teléfono", p.telefono, { p = p.copy(telefono = it) }, teclado = KeyboardType.Phone)
+            CampoForma("Correo", p.correo, { p = p.copy(correo = it) }, teclado = KeyboardType.Email)
+            CampoForma(
+                "Días de entrega",
+                p.diasEntrega?.toString() ?: "",
+                { t -> p = p.copy(diasEntrega = t.filter { it in '0'..'9' }.take(3).toIntOrNull()) },
+                teclado = KeyboardType.Number,
+            )
+        }
+        GrupoForma(null) {
+            CampoForma("Notas", p.notas, { p = p.copy(notas = it) }, lineas = 3)
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Catálogo de sistemas
 // ---------------------------------------------------------------------------
 
+private val CATEGORIAS = listOf("Sistemas", "Filtros de repuesto", "Conexiones y accesorios", "Sal")
+
+private fun ordenCategoria(categoria: String): Int = CATEGORIAS.indexOf(categoria).let { if (it < 0) 99 else it }
+
 @Composable
 fun SistemasScreen(repo: Repositorio, padding: PaddingValues) {
+    val vibrar = LocalHapticFeedback.current
     var editando by remember { mutableStateOf<Sistema?>(null) }
     val puedeEditar = repo.esDueno
 
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        item(key = "nota") {
             Tarjeta(fondo = MaterialTheme.colorScheme.primaryContainer) {
-                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(
                         "Sacado de las facturas de Waterworld y Safeway. El costo es lo que pagas por unidad, ya con descuento.",
+                        Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
             }
         }
-        if (puedeEditar && repo.proveedores.isNotEmpty()) {
-            item {
-                Button(
-                    { editando = Sistema(repo.nuevoId(), "", repo.proveedores.first().id) },
-                    Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                ) { Icon(Icons.Outlined.Add, null); Text("  Agregar sistema") }
+        val primero = repo.proveedores.firstOrNull()
+        if (puedeEditar && primero != null) {
+            item(key = "agregar") {
+                BotonCapsula(
+                    "Agregar sistema",
+                    Icons.Outlined.Add,
+                    { editando = Sistema(id = repo.nuevoId(), nombre = "", proveedorId = primero.id) },
+                )
             }
         }
         repo.proveedores.forEach { p ->
-            val suyos = repo.sistemas.filter { it.proveedorId == p.id }.sortedBy { CATEGORIAS.indexOf(it.categoria).let { i -> if (i < 0) 99 else i } }
+            val suyos = repo.sistemas.filter { it.proveedorId == p.id }
+                .sortedWith(compareBy<Sistema>({ ordenCategoria(it.categoria) }, { it.nombre }))
             if (suyos.isNotEmpty()) {
                 item(key = "t" + p.id) { TituloSeccion(p.nombre, icono = Icons.Outlined.Store) }
-                items(suyos, key = { it.id }) { s ->
-                    Tarjeta(onClick = if (puedeEditar) ({ editando = s }) else null) {
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            MosaicoIcono(Icons.Outlined.Inventory2)
-                            Column(Modifier.weight(1f)) {
-                                Text(s.nombre, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    listOf(
-                                        if (s.codigo.isBlank()) "Sin código" else s.codigo,
-                                        s.costo,
-                                        s.categoria,
-                                    ).filter { it.isNotBlank() }.joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                item(key = "s" + p.id) {
+                    Tarjeta {
+                        Column(Modifier.fillMaxWidth()) {
+                            suyos.forEachIndexed { i, s ->
+                                if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                                FilaSistema(s, onClick = if (puedeEditar) ({ editando = s }) else null)
                             }
                         }
                     }
@@ -200,62 +207,81 @@ fun SistemasScreen(repo: Repositorio, padding: PaddingValues) {
     }
 
     editando?.let { s ->
-        DialogoSistema(repo, s, onCancelar = { editando = null }, onGuardar = { repo.guardarSistema(it); editando = null })
+        HojaSistema(
+            repo,
+            s,
+            onCancelar = { editando = null },
+            onGuardar = {
+                editando = null
+                repo.guardarSistema(it)
+                vibrar.performHapticFeedback(HapticFeedbackType.Confirm)
+            },
+        )
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DialogoSistema(repo: Repositorio, inicial: Sistema, onCancelar: () -> Unit, onGuardar: (Sistema) -> Unit) {
-    var nombre by remember { mutableStateOf(inicial.nombre) }
-    var codigo by remember { mutableStateOf(inicial.codigo) }
-    var modelo by remember { mutableStateOf(inicial.modelo) }
-    var costo by remember { mutableStateOf(inicial.costo) }
-    var proveedorId by remember { mutableStateOf(inicial.proveedorId) }
-    var categoria by remember { mutableStateOf(inicial.categoria) }
+private fun FilaSistema(s: Sistema, onClick: (() -> Unit)?) {
+    val toque = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
+    Row(
+        Modifier.fillMaxWidth().then(toque).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(s.nombre, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                listOf(s.codigo.ifBlank { "Sin código" }, s.categoria).filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (s.costo.isNotBlank()) {
+            Text(s.costo, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
 
-    AlertDialog(
-        onDismissRequest = onCancelar,
-        title = { Text(if (inicial.nombre.isBlank()) "Nuevo sistema" else "Editar sistema") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(nombre, { nombre = it }, label = { Text("Nombre") })
-                OutlinedTextField(codigo, { codigo = it }, label = { Text("Código del proveedor") }, singleLine = true)
-                OutlinedTextField(modelo, { modelo = it }, label = { Text("Modelo") }, singleLine = true)
-                OutlinedTextField(costo, { costo = it }, label = { Text("Costo") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                Text("Categoría", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CATEGORIAS.forEach { cat ->
-                        FilterChip(
-                            selected = categoria == cat,
-                            onClick = { categoria = cat },
-                            label = { Text(cat) },
-                            leadingIcon = marcaChip(categoria == cat),
-                            colors = coloresChip(),
-                        )
-                    }
-                }
-                Text("Proveedor", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    repo.proveedores.forEach { p ->
-                        FilterChip(
-                            selected = proveedorId == p.id,
-                            onClick = { proveedorId = p.id },
-                            label = { Text(p.nombre) },
-                            leadingIcon = marcaChip(proveedorId == p.id),
-                            colors = coloresChip(),
-                        )
-                    }
-                }
-            }
+@Composable
+private fun HojaSistema(repo: Repositorio, inicial: Sistema, onCancelar: () -> Unit, onGuardar: (Sistema) -> Unit) {
+    var s by remember(inicial.id) { mutableStateOf(inicial) }
+    HojaForma(
+        titulo = if (inicial.nombre.isBlank()) "Nuevo sistema" else "Editar sistema",
+        accion = "Guardar",
+        habilitado = s.nombre.isNotBlank(),
+        onCancelar = onCancelar,
+        onGuardar = {
+            onGuardar(
+                s.copy(nombre = s.nombre.trim(), codigo = s.codigo.trim(), modelo = s.modelo.trim(), costo = s.costo.trim()),
+            )
         },
-        confirmButton = {
-            TextButton(
-                onClick = { onGuardar(inicial.copy(nombre = nombre.trim(), codigo = codigo.trim(), modelo = modelo.trim(), costo = costo.trim(), proveedorId = proveedorId, categoria = categoria)) },
-                enabled = nombre.isNotBlank(),
-            ) { Text("Guardar") }
-        },
-        dismissButton = { TextButton(onCancelar) { Text("Cancelar") } },
-    )
+    ) {
+        GrupoForma("Producto") {
+            CampoForma("Nombre", s.nombre, { s = s.copy(nombre = it) }, lineas = 2)
+            CampoForma(
+                "Código del proveedor",
+                s.codigo,
+                { s = s.copy(codigo = it) },
+                mayusculas = KeyboardCapitalization.Characters,
+            )
+            CampoForma("Modelo", s.modelo, { s = s.copy(modelo = it) })
+            CampoForma("Costo", s.costo, { s = s.copy(costo = it) }, teclado = KeyboardType.Decimal)
+        }
+        GrupoForma("Dónde va") {
+            CampoElegir(
+                "Categoría",
+                s.categoria,
+                CATEGORIAS.map { OpcionElegir(it, it) },
+                s.categoria,
+                { id -> if (id != null) s = s.copy(categoria = id) },
+            )
+            CampoElegir(
+                "Proveedor",
+                repo.proveedor(s.proveedorId)?.nombre ?: "Elegir…",
+                repo.proveedores.map { OpcionElegir(it.id, it.nombre) },
+                s.proveedorId,
+                { id -> if (id != null) s = s.copy(proveedorId = id) },
+            )
+        }
+    }
 }

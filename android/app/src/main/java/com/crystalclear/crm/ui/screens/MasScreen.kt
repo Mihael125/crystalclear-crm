@@ -1,49 +1,55 @@
 package com.crystalclear.crm.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AddShoppingCart
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Store
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import com.crystalclear.crm.data.Miembro
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.crystalclear.crm.data.Miembro
 import com.crystalclear.crm.data.Repositorio
 import com.crystalclear.crm.data.Rol
+import com.crystalclear.crm.ui.components.CampoForma
 import com.crystalclear.crm.ui.components.Etiqueta
 import com.crystalclear.crm.ui.components.FotoMiembro
-import com.crystalclear.crm.ui.components.LogoGota
 import com.crystalclear.crm.ui.components.MosaicoIcono
 import com.crystalclear.crm.ui.components.Tarjeta
 import com.crystalclear.crm.ui.components.TituloSeccion
@@ -61,154 +67,261 @@ fun MasScreen(
 ) {
     val c = LocalColoresEstado.current
     val yo = repo.usuarioActual
+    val vibrar = LocalHapticFeedback.current
     var agregando by remember { mutableStateOf(false) }
-    if (agregando) {
-        DialogoMiembro(
-            onCancelar = { agregando = false },
-            onGuardar = { m -> repo.guardarMiembro(m); agregando = false },
-        )
-    }
+    var quitando by remember { mutableStateOf<Miembro?>(null) }
+    // Primero quien tiene acceso; adentro, por nombre.
+    val equipo = repo.miembros.sortedWith(compareBy<Miembro>({ !it.activo }, { it.nombre.lowercase() }))
+
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LogoGota(44.dp)
-                Text("Más", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onBackground)
-            }
+        item(key = "titulo") {
+            Text(
+                "Más",
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
         }
-
-        // Perfil
-        item {
-            Tarjeta(modifier = Modifier.padding(top = 8.dp), onClick = onPerfil) {
+        item(key = "perfil") {
+            Tarjeta(onClick = onPerfil) {
                 Row(
-                    Modifier.padding(16.dp),
+                    Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    FotoMiembro(yo, 64.dp)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(yo.nombre, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        if (yo.rol == Rol.DUENO) {
-                            Etiqueta("Dueño · administrador", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, punto = true)
-                        } else {
-                            Etiqueta("Equipo", c.neutroFondo, c.neutroTexto, punto = true)
-                        }
+                    FotoMiembro(yo, 72.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(yo.nombre, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                        EtiquetaRol(yo, larga = true)
+                        Text(
+                            "Ver mi perfil",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Icon(Icons.Outlined.Edit, contentDescription = "Editar perfil", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Flecha()
                 }
             }
         }
-
-        item { Row(Modifier.padding(top = 12.dp)) { TituloSeccion("Organizar", icono = Icons.Outlined.Inventory2) } }
-        item {
-            val extra = if (repo.esDueno) " · agregar o editar" else ""
-            Opcion(Icons.Outlined.Store, "Proveedores", "${repo.proveedores.size} proveedores$extra", onProveedores)
+        item(key = "t-organizar") { TituloSeccion("Organizar") }
+        item(key = "organizar") {
+            val proveedores = if (repo.proveedores.size == 1) "1 proveedor" else "${repo.proveedores.size} proveedores"
+            val sistemas = if (repo.sistemas.size == 1) "1 sistema" else "${repo.sistemas.size} sistemas"
+            Tarjeta {
+                Column(Modifier.fillMaxWidth()) {
+                    OpcionMas(
+                        Icons.Outlined.Store,
+                        "Proveedores",
+                        proveedores + if (repo.esDueno) " · agregar o editar" else "",
+                        onProveedores,
+                    )
+                    DivisorOpcion()
+                    OpcionMas(Icons.Outlined.Inventory2, "Catálogo de sistemas", "$sistemas · nombres y códigos", onSistemas)
+                    DivisorOpcion()
+                    OpcionMas(
+                        Icons.Outlined.AddShoppingCart,
+                        "Compra rápida",
+                        "Dicta lo que hay que comprar y se acomoda solo",
+                        onCompraRapida,
+                    )
+                }
+            }
         }
-        item {
-            Opcion(Icons.Outlined.Inventory2, "Catálogo de sistemas", "${repo.sistemas.size} sistemas · nombres y códigos", onSistemas)
-        }
-        item {
-            Opcion(Icons.Outlined.AddShoppingCart, "Compra rápida", "Dicta lo que hay que comprar y se acomoda solo", onCompraRapida)
-        }
-
-        item { Row(Modifier.padding(top = 12.dp)) { TituloSeccion("Equipo", icono = Icons.Outlined.People) } }
-        repo.miembros.forEach { m ->
-            item(key = "m" + m.id) {
-                Tarjeta {
-                    Row(
-                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        FotoMiembro(m, 40.dp)
-                        Text(m.nombre, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                        if (m.rol == Rol.DUENO) {
-                            Etiqueta("Dueño", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, punto = true)
-                        } else {
-                            Etiqueta("Equipo", c.neutroFondo, c.neutroTexto, punto = true)
+        item(key = "t-equipo") { TituloSeccion("Equipo", icono = Icons.Outlined.People) }
+        item(key = "equipo") {
+            Tarjeta {
+                Column(Modifier.fillMaxWidth()) {
+                    equipo.forEachIndexed { i, m ->
+                        if (i > 0) HorizontalDivider(Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        FilaMiembro(
+                            m,
+                            puedeCambiar = repo.esDueno && m.id != yo.id,
+                            onQuitar = { quitando = m },
+                            onDarAcceso = {
+                                repo.guardarMiembro(m.copy(activo = true))
+                                vibrar.performHapticFeedback(HapticFeedbackType.Confirm)
+                            },
+                        )
+                    }
+                    if (repo.esDueno) {
+                        if (equipo.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) { agregando = true }
+                                .heightIn(min = 56.dp)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Outlined.PersonAdd, null, tint = c.acentoTexto)
+                            Text("Agregar miembro del equipo", style = MaterialTheme.typography.titleSmall, color = c.acentoTexto)
                         }
                     }
                 }
             }
         }
-        if (repo.esDueno) {
-            item {
-                OutlinedButton(
-                    { agregando = true },
-                    Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                ) { Icon(Icons.Outlined.PersonAdd, null); Text("  Agregar miembro del equipo") }
-            }
-        }
-
-        item {
-            Tarjeta(modifier = Modifier.padding(top = 16.dp), onClick = onCerrarSesion) {
+        item(key = "salir") {
+            Tarjeta(modifier = Modifier.padding(top = 12.dp), onClick = onCerrarSesion) {
                 Row(
-                    Modifier.padding(16.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    MosaicoIcono(Icons.AutoMirrored.Outlined.Logout, c.alertaFondo, c.alertaTexto)
+                    Icon(Icons.AutoMirrored.Outlined.Logout, null, tint = c.alertaTexto)
                     Text("Cerrar sesión", style = MaterialTheme.typography.titleSmall, color = c.alertaTexto)
                 }
             }
         }
     }
+
+    if (agregando) {
+        HojaMiembro(
+            onCancelar = { agregando = false },
+            onGuardar = { m ->
+                agregando = false
+                repo.guardarMiembro(m)
+                vibrar.performHapticFeedback(HapticFeedbackType.Confirm)
+            },
+        )
+    }
+    quitando?.let { m ->
+        DialogoConfirmar(
+            titulo = "¿Quitarle el acceso a ${m.nombre}?",
+            texto = "Deja de ver los clientes y las compras. Lo que ya registró se queda.",
+            accion = "Quitar acceso",
+            onConfirmar = {
+                quitando = null
+                repo.guardarMiembro(m.copy(activo = false))
+            },
+            onCancelar = { quitando = null },
+        )
+    }
 }
 
 @Composable
-private fun Opcion(icono: ImageVector, titulo: String, detalle: String, onClick: () -> Unit) {
-    Tarjeta(onClick = onClick) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            MosaicoIcono(icono)
-            Column(Modifier.weight(1f)) {
-                Text(titulo, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(detalle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun EtiquetaRol(m: Miembro, larga: Boolean = false) {
+    val c = LocalColoresEstado.current
+    if (!m.activo) {
+        Etiqueta("Sin acceso", c.neutroFondo, c.neutroTexto, punto = true)
+    } else if (m.rol == Rol.DUENO) {
+        Etiqueta(
+            if (larga) "Dueño · administrador" else "Dueño",
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+            punto = true,
+        )
+    } else {
+        Etiqueta("Equipo", c.neutroFondo, c.neutroTexto, punto = true)
+    }
+}
+
+@Composable
+private fun Flecha() {
+    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun DivisorOpcion() {
+    HorizontalDivider(Modifier.padding(start = 72.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun OpcionMas(icono: ImageVector, titulo: String, detalle: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        MosaicoIcono(icono, tamano = 42.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(titulo, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(detalle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Flecha()
+    }
+}
+
+@Composable
+private fun FilaMiembro(m: Miembro, puedeCambiar: Boolean, onQuitar: () -> Unit, onDarAcceso: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val c = LocalColoresEstado.current
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = if (puedeCambiar) 4.dp else 16.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        FotoMiembro(m, 44.dp, Modifier.alpha(if (m.activo) 1f else 0.5f))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(m.nombre, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            if (m.correo.isNotBlank()) {
+                Text(m.correo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.padding(top = 3.dp)) { EtiquetaRol(m) }
+        }
+        if (puedeCambiar) {
+            Box {
+                IconButton({ menu = true }, Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = "Opciones de ${m.nombre}", tint = c.acentoTexto)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (m.activo) {
+                        DropdownMenuItem(
+                            text = { Text("Quitar acceso", color = c.alertaTexto) },
+                            onClick = { menu = false; onQuitar() },
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text("Dar acceso otra vez") },
+                            onClick = { menu = false; onDarAcceso() },
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 /** El Dueño agrega a alguien del equipo con su correo de Google; esa persona ya puede entrar. */
 @Composable
-private fun DialogoMiembro(onCancelar: () -> Unit, onGuardar: (Miembro) -> Unit) {
+private fun HojaMiembro(onCancelar: () -> Unit, onGuardar: (Miembro) -> Unit) {
     var nombre by remember { mutableStateOf("") }
     var correo by remember { mutableStateOf("") }
     var dueno by remember { mutableStateOf(false) }
-    val correoOk = correo.trim().contains("@") && correo.trim().contains(".")
-    AlertDialog(
-        onDismissRequest = onCancelar,
-        title = { Text("Nuevo miembro") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(nombre, { nombre = it }, label = { Text("Nombre") }, singleLine = true)
-                OutlinedTextField(
-                    correo, { correo = it }, label = { Text("Correo de Google") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(dueno, { dueno = it })
-                    Text("También es administrador (Dueño)")
-                }
-            }
+    val limpio = correo.trim().lowercase()
+    HojaForma(
+        titulo = "Nuevo miembro",
+        accion = "Agregar",
+        habilitado = Miembro.correoValido(limpio),
+        onCancelar = onCancelar,
+        onGuardar = {
+            onGuardar(
+                Miembro(
+                    id = limpio,
+                    nombre = nombre.trim().ifBlank { limpio.substringBefore("@") },
+                    correo = limpio,
+                    rol = if (dueno) Rol.DUENO else Rol.EQUIPO,
+                ),
+            )
         },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val c = correo.trim().lowercase()
-                    onGuardar(Miembro(c, nombre.trim().ifBlank { c.substringBefore("@") }, c, if (dueno) Rol.DUENO else Rol.EQUIPO))
-                },
-                enabled = correoOk,
-            ) { Text("Agregar") }
-        },
-        dismissButton = { TextButton(onCancelar) { Text("Cancelar") } },
-    )
+    ) {
+        GrupoForma(null) {
+            CampoForma("Nombre", nombre, { nombre = it })
+            CampoForma("Correo de Google", correo, { correo = it }, teclado = KeyboardType.Email, ejemplo = "nombre@gmail.com")
+            RenglonInterruptor("También es administrador (Dueño)", dueno) { dueno = it }
+        }
+        Text(
+            "Con ese correo de Google la persona ya puede entrar a la app.",
+            Modifier.padding(horizontal = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

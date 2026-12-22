@@ -9,10 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -21,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
@@ -53,16 +53,21 @@ fun rememberDictado(onTexto: (String) -> Unit): () -> Unit {
 
 /** Botón ancho "Dictar" que agrega lo dictado al final del texto. */
 @Composable
-fun BotonDictar(onTexto: (String) -> Unit, modifier: Modifier = Modifier) {
+fun BotonDictar(onTexto: (String) -> Unit, modifier: Modifier = Modifier, habilitado: Boolean = true) {
     val dictar = rememberDictado(onTexto)
     FilledTonalButton(
         onClick = dictar,
-        modifier = modifier.fillMaxWidth().height(52.dp),
+        enabled = habilitado,
+        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
         shape = MaterialTheme.shapes.medium,
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
     ) {
         Icon(Icons.Outlined.Mic, null)
         Spacer(Modifier.size(8.dp))
-        Text("Dictar", fontWeight = FontWeight.SemiBold)
+        Text("Dictar", style = MaterialTheme.typography.titleMedium)
     }
 }
 

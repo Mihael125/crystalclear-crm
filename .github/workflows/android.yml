@@ -19,3 +19,17 @@ jobs:
           chmod +x gradlew
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
           ./gradlew :app:assembleDebug :app:testDebugUnitTest --console=plain --continue > g.log 2>&1 && echo "ANDROID BIEN" || { echo "ANDROID MAL"; grep -E "^e: |FAILED|error:|What went wrong|Could not|expected|AssertionError" -A2 g.log | head -80; exit 1; }
+      - name: Preparar el teléfono simulado
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Abrir y tocar la app en un Android simulado
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          working-directory: android
+          script: bash prueba.sh

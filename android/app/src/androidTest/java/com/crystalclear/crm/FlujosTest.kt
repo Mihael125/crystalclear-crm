@@ -1,0 +1,86 @@
+package com.crystalclear.crm
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import com.crystalclear.crm.data.EstadoCliente
+import com.crystalclear.crm.data.EstadoCompra
+import com.crystalclear.crm.data.Repositorio
+import com.crystalclear.crm.ui.theme.CrystalClearTema
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** Toca los botones como lo haría una persona, con datos inventados y sin nube. */
+@OptIn(ExperimentalTestApi::class)
+class FlujosTest {
+    @get:Rule val pantalla = createAndroidComposeRule<ComponentActivity>()
+    private val repo = Repositorio()
+
+    private fun abrir(inicial: Pantalla) {
+        repo.cargarDemo()
+        pantalla.setContent { CrystalClearTema { App(repo, inicial = inicial) {} } }
+    }
+    private fun esperar(texto: String) = pantalla.waitUntilAtLeastOneExists(hasText(texto, substring = true), 8000)
+    private fun tocar(texto: String) = pantalla.onAllNodes(hasText(texto, substring = true) and hasClickAction()).onFirst().performClick()
+
+    @Test fun clienteNuevoEscrito() {
+        abrir(Pantalla.Hoy)
+        esperar("Cliente nuevo"); tocar("Cliente nuevo")
+        pantalla.waitUntilAtLeastOneExists(hasSetTextAction(), 8000)
+        pantalla.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Pedro Prueba 713 555 0177, vive en Katy")
+        tocar("Organizar")
+        esperar("Guardar cliente"); tocar("Guardar cliente")
+        pantalla.waitUntil(8000) { repo.clientes.any { it.nombre == "Pedro Prueba" } }
+        val c = repo.clientes.first { it.nombre == "Pedro Prueba" }
+        assertEquals("(713) 555-0177", c.telefono); assertEquals("Katy", c.ciudad)
+        assertTrue("La primera llamada queda agendada", c.proximaLlamada != null)
+    }
+
+    @Test fun registrarLlamada() {
+        abrir(Pantalla.Registrar("2"))
+        esperar("Lo va a consultar")
+        pantalla.onAllNodes(hasText("Guardar", substring = true) and hasClickAction()).onFirst().assertIsNotEnabled()
+        tocar("Lo va a consultar"); esperar("Esposa o esposo")
+        tocar("Guardar")
+        pantalla.waitUntil(8000) { repo.clientes.first { it.id == "2" }.estado == EstadoCliente.CONSULTANDO }
+        assertEquals(1, repo.llamadas.count { it.clienteId == "2" })
+    }
+
+    @Test fun vendidoAgregaCompra() {
+        abrir(Pantalla.Registrar("1"))
+        esperar("Vendido"); tocar("Vendido"); tocar("Guardar")
+        esperar("Agregar compra"); tocar("Agregar compra")
+        esperar("Cantidad")
+        assertEquals(EstadoCliente.VENDIDO, repo.clientes.first { it.id == "1" }.estado)
+    }
+
+    @Test fun marcarComprado() {
+        abrir(Pantalla.Lista)
+        val antes = repo.compras.count { it.estado == EstadoCompra.COMPRADA }
+        pantalla.waitUntilAtLeastOneExists(hasContentDescription("Marcar como comprado", substring = true), 8000)
+        pantalla.onAllNodesWithContentDescription("Marcar como comprado", substring = true).onFirst().performScrollTo().performClick()
+        pantalla.waitUntil(8000) { repo.compras.count { it.estado == EstadoCompra.COMPRADA } == antes + 1 }
+    }
+
+    @Test fun pestanasYFicha() {
+        abrir(Pantalla.Hoy)
+        for (p in listOf("Compras", "Lista", "Más", "Clientes")) {
+            pantalla.onAllNodes(hasText(p) and hasClickAction()).onFirst().performClick(); pantalla.waitForIdle()
+        }
+        esperar("Guadalupe"); tocar("Guadalupe")
+        esperar("Registrar llamada")
+        tocar("Editar"); esperar("Referido por")
+    }
+}

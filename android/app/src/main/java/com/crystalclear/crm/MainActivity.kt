@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -63,7 +64,10 @@ import com.crystalclear.crm.ui.screens.AgregarRapidoScreen
 import com.crystalclear.crm.ui.screens.ClienteScreen
 import com.crystalclear.crm.ui.screens.ClientesScreen
 import com.crystalclear.crm.ui.screens.ComprasScreen
+import com.crystalclear.crm.ui.screens.EditarClienteScreen
+import com.crystalclear.crm.ui.screens.EditarCompraScreen
 import com.crystalclear.crm.ui.screens.HoyScreen
+import com.crystalclear.crm.ui.screens.InstaladoScreen
 import com.crystalclear.crm.ui.screens.ListaScreen
 import com.crystalclear.crm.ui.screens.MasScreen
 import com.crystalclear.crm.ui.screens.RegistrarScreen
@@ -91,6 +95,10 @@ sealed interface Pantalla {
     data object Proveedores : Pantalla
     data object Sistemas : Pantalla
     data object CompraRapida : Pantalla
+    data class EditarCliente(val id: String) : Pantalla
+    data class Instalado(val id: String) : Pantalla
+    /** compraId null = compra nueva para ese cliente. */
+    data class EditarCompra(val compraId: String?, val clienteId: String? = null) : Pantalla
 }
 
 private data class Pestana(val pantalla: Pantalla, val texto: String, val icono: ImageVector, val iconoActivo: ImageVector)
@@ -107,17 +115,63 @@ private enum class Fase { CARGANDO, LOGIN, INTRO, APP }
 
 class MainActivity : ComponentActivity() {
     private val repo = Repositorio()
+    private var nube: Nube? = null
+    private var abrirCliente by mutableStateOf<String?>(null)
+
+    /** Los calendarios y relojes salen en español aunque el teléfono esté en inglés. */
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        applyOverrideConfiguration(android.content.res.Configuration().apply {
+            fontScale = 0f // 0 = respetar el tamaño de letra del teléfono
+            setLocale(java.util.Locale.forLanguageTag("es-US"))
+        })
+    }
+
+    /** Tocar un aviso con la app abierta abre la ficha de ese cliente. */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        abrirCliente = intent.getStringExtra("clienteId")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        repo.alVolver()
+    }
+
+    override fun onDestroy() {
+        nube?.soltar()
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Avisos.crearCanal(this)
-        val desdeAviso = intent.getStringExtra("clienteId")
-        val nube = Nube(repo)
-        repo.nube = nube
         repo.carpetaPerfil = java.io.File(filesDir, "perfil")
         val actividad = this
+        // Solo en la versión de prueba: abre una pantalla con datos inventados, sin nube.
+        val esPrueba = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val demo = if (esPrueba) intent.getStringExtra("demo") else null
+        if (demo != null) {
+            val captura = intent.getStringExtra("captura")?.let(android.net.Uri::parse)
+            repo.cargarDemo(vacio = demo == "vacio")
+            setContent {
+                CrystalClearTema {
+                    when (demo) {
+                        "login" -> LoginScreen(cargando = false, error = null) {}
+                        "intro" -> IntroScreen("Mihael") {}
+                        else -> App(repo, inicial = pantallaDemo(demo), capturaInicial = captura) {}
+                    }
+                }
+            }
+            return
+        }
 
+        abrirCliente = intent.getStringExtra("clienteId")
+        val nube = Nube(repo)
+        this.nube = nube
+        repo.nube = nube
         setContent {
             CrystalClearTema {
                 val alcance = rememberCoroutineScope()
@@ -139,6 +193,20 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                fun salir(mensaje: String? = null) {
+                    alcance.launch {
+                        nube.desconectar()
+                        LoginGoogle.salir(actividad)
+                        repo.sesionId = null
+                        error = mensaje
+                        fase = Fase.LOGIN
+                    }
+                }
+                // Si le quitaron el acceso con la app abierta, sale y se le explica.
+                LaunchedEffect(repo.accesoPerdido) {
+                    repo.accesoPerdido?.let { repo.accesoPerdido = null; salir(it) }
+                }
+
                 // Si ya había entrado antes, se conecta solo al abrir la app.
                 LaunchedEffect(Unit) { if (fase == Fase.CARGANDO) conectar() }
 
@@ -152,14 +220,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Fase.INTRO -> IntroScreen(repo.usuarioActual.nombre) { fase = Fase.APP }
-                    Fase.APP -> App(repo, desdeAviso) {
-                        alcance.launch {
-                            nube.desconectar()
-                            LoginGoogle.salir(actividad)
-                            repo.sesionId = null
-                            fase = Fase.LOGIN
-                        }
-                    }
+                    Fase.APP -> App(repo, abrirCliente, onAbierto = { abrirCliente = null }) { salir() }
                 }
             }
         }
@@ -168,15 +229,31 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun App(repo: Repositorio, abrirCliente: String?, onCerrarSesion: () -> Unit) {
+fun App(
+    repo: Repositorio,
+    abrirCliente: String? = null,
+    onAbierto: () -> Unit = {},
+    inicial: Pantalla = Pantalla.Hoy,
+    capturaInicial: android.net.Uri? = null,
+    onCerrarSesion: () -> Unit,
+) {
     val context = LocalContext.current
+    val guardadas = rememberSaveableStateHolder()
     val pila = remember {
-        mutableStateListOf<Pantalla>(Pantalla.Hoy).apply { if (abrirCliente != null) add(Pantalla.Cliente(abrirCliente)) }
+        mutableStateListOf<Pantalla>(Pantalla.Hoy).apply {
+            if (inicial != Pantalla.Hoy) { if (inicial in pestanas.map { it.pantalla }) clear(); add(inicial) }
+        }
     }
     val actual = pila.last()
     fun ir(p: Pantalla) { pila.add(p) }
-    fun atras() { if (pila.size > 1) pila.removeAt(pila.lastIndex) }
+    // Lo que se cierra empieza limpio la próxima vez.
+    fun atras() { if (pila.size > 1) guardadas.removeState(pila.removeAt(pila.lastIndex).toString()) }
     fun pestana(p: Pantalla) { pila.clear(); pila.add(p) }
+    LaunchedEffect(abrirCliente) {
+        if (abrirCliente != null) { if (pila.last() != Pantalla.Cliente(abrirCliente)) ir(Pantalla.Cliente(abrirCliente)); onAbierto() }
+    }
+    // Un doble toque en "guardar" no debe cerrar también la pantalla de abajo.
+    fun cerrar(p: Pantalla) { if (pila.last() == p) atras() }
 
     val permisoNotificaciones = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -185,12 +262,24 @@ fun App(repo: Repositorio, abrirCliente: String?, onCerrarSesion: () -> Unit) {
 
     BackHandler(enabled = pila.size > 1) { atras() }
 
+    repo.problema?.let { mensaje ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { repo.problema = null },
+            title = { Text("No se guardó el cambio") },
+            text = { Text(mensaje) },
+            confirmButton = { androidx.compose.material3.TextButton({ repo.problema = null }) { Text("Entendido") } },
+        )
+    }
+
     val esPestana = pestanas.any { it.pantalla == actual }
     val titulo = when (actual) {
         is Pantalla.Cliente -> "Cliente"
         is Pantalla.FichaCompleta -> "Ficha completa"
         is Pantalla.Registrar -> "Registrar llamada"
-        Pantalla.AgregarRapido -> "Agregar cliente rápido"
+        Pantalla.AgregarRapido -> "Cliente nuevo"
+        is Pantalla.EditarCliente -> "Editar cliente"
+        is Pantalla.Instalado -> "Instalado"
+        is Pantalla.EditarCompra -> if (actual.compraId == null) "Agregar compra" else "Compra"
         Pantalla.Perfil -> "Mi perfil"
         Pantalla.Proveedores -> "Proveedores"
         Pantalla.Sistemas -> "Catálogo de sistemas"
@@ -211,7 +300,8 @@ fun App(repo: Repositorio, abrirCliente: String?, onCerrarSesion: () -> Unit) {
                     ),
                     navigationIcon = {
                         IconButton(::atras) {
-                            val cerrar = actual is Pantalla.Registrar || actual == Pantalla.AgregarRapido || actual == Pantalla.CompraRapida
+                            val cerrar = actual is Pantalla.Registrar || actual == Pantalla.AgregarRapido || actual == Pantalla.CompraRapida ||
+                                actual is Pantalla.EditarCliente || actual is Pantalla.Instalado || actual is Pantalla.EditarCompra
                             Icon(if (cerrar) Icons.Outlined.Close else Icons.AutoMirrored.Outlined.ArrowBack,
                                 contentDescription = if (cerrar) "Cerrar" else "Volver")
                         }
@@ -264,7 +354,7 @@ fun App(repo: Repositorio, abrirCliente: String?, onCerrarSesion: () -> Unit) {
                     Icon(Icons.Outlined.AddShoppingCart, contentDescription = "Compra rápida")
                 }
             }
-            if (actual == Pantalla.Hoy || actual == Pantalla.Clientes) {
+            if (actual == Pantalla.Clientes) {
                 FloatingActionButton(
                     onClick = { ir(Pantalla.AgregarRapido) },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -276,11 +366,19 @@ fun App(repo: Repositorio, abrirCliente: String?, onCerrarSesion: () -> Unit) {
             }
         },
     ) { padding ->
-        Crossfade(targetState = actual, animationSpec = tween(220), label = "pantalla") { pantalla ->
+        // Al volver de una ficha se conservan la búsqueda y el lugar de la lista.
+        Crossfade(targetState = actual, animationSpec = tween(220), label = "pantalla") { pantalla -> guardadas.SaveableStateProvider(pantalla.toString()) {
             when (pantalla) {
-                Pantalla.Hoy -> HoyScreen(repo, padding, { ir(Pantalla.Cliente(it)) }, { ir(Pantalla.Registrar(it)) }, { pestana(Pantalla.Lista) })
+                Pantalla.Hoy -> HoyScreen(
+                    repo, padding,
+                    onAbrirCliente = { ir(Pantalla.Cliente(it)) },
+                    onRegistrar = { ir(Pantalla.Registrar(it)) },
+                    onVerLista = { pestana(Pantalla.Lista) },
+                    onAgregar = { ir(Pantalla.AgregarRapido) },
+                    onInstalado = { ir(Pantalla.Instalado(it)) },
+                )
                 Pantalla.Clientes -> ClientesScreen(repo, padding) { ir(Pantalla.Cliente(it)) }
-                Pantalla.Compras -> ComprasScreen(repo, padding)
+                Pantalla.Compras -> ComprasScreen(repo, padding) { ir(Pantalla.EditarCompra(it)) }
                 Pantalla.Lista -> ListaScreen(repo, padding)
                 Pantalla.Mas -> MasScreen(
                     repo, padding,
@@ -290,28 +388,63 @@ fun App(repo: Repositorio, abrirCliente: String?, onCerrarSesion: () -> Unit) {
                     onCompraRapida = { ir(Pantalla.CompraRapida) },
                     onCerrarSesion = onCerrarSesion,
                 )
-                Pantalla.Perfil -> PerfilScreen(repo, padding) { atras() }
+                Pantalla.Perfil -> PerfilScreen(repo, padding) { cerrar(Pantalla.Perfil) }
                 Pantalla.Proveedores -> ProveedoresScreen(repo, padding)
                 Pantalla.Sistemas -> SistemasScreen(repo, padding)
                 Pantalla.CompraRapida -> CompraRapidaScreen(repo, padding) { n ->
                     Toast.makeText(context, if (n == 1) "1 compra guardada" else "$n compras guardadas", Toast.LENGTH_SHORT).show()
-                    atras()
+                    cerrar(Pantalla.CompraRapida)
                 }
-                is Pantalla.Cliente -> ClienteScreen(repo, pantalla.id, false, padding,
+                is Pantalla.Cliente -> ClienteScreen(
+                    repo, pantalla.id, false, padding,
                     onFichaCompleta = { ir(Pantalla.FichaCompleta(pantalla.id)) },
-                    onRegistrar = { ir(Pantalla.Registrar(pantalla.id)) })
-                is Pantalla.FichaCompleta -> ClienteScreen(repo, pantalla.id, true, padding, {}, {})
-                is Pantalla.Registrar -> RegistrarScreen(repo, pantalla.id, padding) { proxima, nombre ->
-                    if (proxima != null) {
-                        Avisos.programarLlamada(context, pantalla.id, nombre, proxima)
+                    onRegistrar = { ir(Pantalla.Registrar(pantalla.id)) },
+                    onEditar = { ir(Pantalla.EditarCliente(pantalla.id)) },
+                    onInstalado = { ir(Pantalla.Instalado(pantalla.id)) },
+                )
+                is Pantalla.FichaCompleta -> ClienteScreen(
+                    repo, pantalla.id, true, padding,
+                    onFichaCompleta = {},
+                    onRegistrar = { ir(Pantalla.Registrar(pantalla.id)) },
+                    onEditar = { ir(Pantalla.EditarCliente(pantalla.id)) },
+                    onInstalado = { ir(Pantalla.Instalado(pantalla.id)) },
+                )
+                is Pantalla.EditarCliente -> EditarClienteScreen(
+                    repo, pantalla.id, padding,
+                    onListo = { cerrar(pantalla) },
+                    onEliminado = { pila.removeAll { it != Pantalla.Hoy && it != Pantalla.Clientes }; if (pila.isEmpty()) pila.add(Pantalla.Clientes) },
+                )
+                is Pantalla.Instalado -> InstaladoScreen(repo, pantalla.id, padding) { cerrar(pantalla) }
+                is Pantalla.EditarCompra -> EditarCompraScreen(repo, pantalla.compraId, pantalla.clienteId, padding) { cerrar(pantalla) }
+                is Pantalla.Registrar -> RegistrarScreen(
+                    repo, pantalla.id, padding,
+                    onAgregarCompra = { if (pila.last() == pantalla) { atras(); ir(Pantalla.EditarCompra(null, pantalla.id)) } },
+                ) { proxima, _ ->
+                    if (proxima != null && pila.last() == pantalla) {
                         Toast.makeText(context, "Te aviso: ${Formato.diaYHora(proxima)}", Toast.LENGTH_SHORT).show()
                     }
-                    atras()
+                    cerrar(pantalla)
                 }
-                Pantalla.AgregarRapido -> AgregarRapidoScreen(repo, padding) { id ->
-                    atras(); ir(Pantalla.Cliente(id))
+                Pantalla.AgregarRapido -> AgregarRapidoScreen(repo, padding, capturaInicial) { id ->
+                    if (pila.last() == Pantalla.AgregarRapido) { atras(); ir(Pantalla.Cliente(id)) }
                 }
             }
-        }
+        } }
     }
+}
+
+private fun pantallaDemo(nombre: String): Pantalla = when (nombre) {
+    "cliente" -> Pantalla.Cliente("1")
+    "completa" -> Pantalla.FichaCompleta("1")
+    "editar" -> Pantalla.EditarCliente("1")
+    "registrar" -> Pantalla.Registrar("1")
+    "captura", "rapido" -> Pantalla.AgregarRapido
+    "clientes" -> Pantalla.Clientes
+    "compras" -> Pantalla.Compras
+    "compra" -> Pantalla.EditarCompra("k1")
+    "comprarapida" -> Pantalla.CompraRapida
+    "lista" -> Pantalla.Lista
+    "mas" -> Pantalla.Mas
+    "sistemas" -> Pantalla.Sistemas
+    else -> Pantalla.Hoy
 }

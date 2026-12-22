@@ -1,7 +1,9 @@
 package com.crystalclear.crm.data
 
-import java.text.Normalizer
-import java.time.DayOfWeek
+import com.crystalclear.crm.data.Organizador.diasSemana
+import com.crystalclear.crm.data.Organizador.normalizar
+import com.crystalclear.crm.data.Organizador.numeros
+import com.crystalclear.crm.data.Organizador.palabras
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 
@@ -17,89 +19,137 @@ data class LineaCompraBorrador(
 
 /**
  * Organizador de compras sin IA: entiende frases como
- * "3 osmosis sin tanque para María, 6 filtros para inventario, todo para el viernes".
- * Busca los sistemas en el catálogo por nombre o código. Cuando el catálogo tenga los
- * nombres y códigos de las facturas, acierta mucho más. Con Firebase AI Logic se puede
- * cambiar por una versión con IA sin tocar la pantalla.
+ * "3 ósmosis sin tanque para María, 6 filtros para inventario, todo para el viernes".
  */
 object OrganizadorCompras {
+    private val vacias = setOf("de", "del", "la", "el", "los", "las", "para", "con", "sin", "y", "a", "en",
+        "un", "una", "por", "sistema", "sistemas", "todo", "favor", "comprar", "pedir", "necesito")
+    /** Palabras que dicen cuándo, no qué comprar. */
+    private val deTiempo = setOf("hoy", "manana", "pasado", "proxima", "proximo", "semana", "que", "viene", "este", "esta", "tarde", "noche", "urgente", "gracias")
+    private val deCantidad = numeros.keys + setOf("docena", "docenas", "media")
 
-    private val numerosEnPalabras = mapOf(
-        "un" to 1, "una" to 1, "uno" to 1, "dos" to 2, "tres" to 3, "cuatro" to 4, "cinco" to 5,
-        "seis" to 6, "siete" to 7, "ocho" to 8, "nueve" to 9, "diez" to 10, "once" to 11, "doce" to 12,
-    )
-
-    private val dias = mapOf(
-        "lunes" to DayOfWeek.MONDAY, "martes" to DayOfWeek.TUESDAY, "miercoles" to DayOfWeek.WEDNESDAY,
-        "jueves" to DayOfWeek.THURSDAY, "viernes" to DayOfWeek.FRIDAY, "sabado" to DayOfWeek.SATURDAY,
-        "domingo" to DayOfWeek.SUNDAY,
-    )
-
-    private val palabrasVacias = setOf(
-        "de", "del", "la", "el", "los", "las", "para", "con", "sin", "y", "a", "en", "un", "una", "por",
-        "sistema", "sistemas", "todo", "favor", "comprar", "pedir", "necesito",
-    )
-
-    fun normalizar(t: String): String =
-        Normalizer.normalize(t.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
-
-    private fun palabras(t: String): List<String> =
-        normalizar(t).split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+    private val rePara = Regex("""\bpara\b""", RegexOption.IGNORE_CASE)
+    private val reParaQuien = Regex("""\bpara\s""")
+    private val reMedidas = Regex("""\d+\s*(?:x|/)\s*\d+|\d+[.,]\d+""")
+    private val reUnidades = Regex("""\b\d+\s*(?:lbs?|libras?|gpd|gpm|pulgadas?|micras?|micrones|etapas?|galones|pies|cu|kg|kilos?)\b""")
+    private val reDecimales = Regex("""\d+[.,]\d+""")
+    private val reComaDecimal = Regex("""(\d),(\d)""")
+    private val reY = Regex("""\s+[yY]\s+""")
+    private val reYConCantidad = Regex("""\s+y\s+(?=\d|(?:${numeros.keys.joinToString("|")}|media docena)\b)""", RegexOption.IGNORE_CASE)
 
     /** Fecha mencionada en todo el texto ("para el viernes", "mañana"); si no hay, en 7 días. */
-    fun fechaDelTexto(texto: String, hoy: LocalDate): LocalDate {
-        val t = normalizar(texto)
-        if (Regex("\\bpasado manana\\b").containsMatchIn(t)) return hoy.plusDays(2)
-        if (Regex("\\bmanana\\b").containsMatchIn(t)) return hoy.plusDays(1)
-        if (Regex("\\bhoy\\b").containsMatchIn(t)) return hoy
-        dias.forEach { (nombre, dia) ->
-            if (Regex("\\b$nombre\\b").containsMatchIn(t)) return hoy.with(TemporalAdjusters.next(dia))
+    fun fechaDelTexto(texto: String, hoy: LocalDate = LocalDate.now()): LocalDate {
+        val dichas = palabras(Organizador.partesDelDia.replace(normalizar(texto), " "))
+        val t = " " + dichas.joinToString(" ") + " "
+        return when {
+            " pasado manana " in t -> hoy.plusDays(2)
+            " manana " in t -> hoy.plusDays(1)
+            " hoy " in t -> hoy
+            else -> Organizador.diaSemana(dichas)?.let { hoy.with(TemporalAdjusters.next(it)) } ?: hoy.plusDays(7)
         }
-        if (Regex("\\bproxima semana\\b|\\bsemana que viene\\b").containsMatchIn(t)) return hoy.plusWeeks(1)
-        return hoy.plusDays(7)
     }
 
-    private fun cantidad(segmento: String): Int {
-        Regex("\\b(\\d{1,3})\\b").find(segmento)?.let { return it.groupValues[1].toInt().coerceAtLeast(1) }
-        palabras(segmento).forEach { p -> numerosEnPalabras[p]?.let { return it } }
+    /** Lo que va antes de "para": el producto. Lo de después es el cliente o la fecha. */
+    private fun antesDePara(norm: String): String = rePara.find(norm)?.let { norm.substring(0, it.range.first) } ?: norm
+
+    private fun cantidad(seg: String, sistema: Sistema?): Int {
+        var s = normalizar(seg)
+        // Los números del código ("CCW-150") y de las medidas ("40 libras", "3/4", "2.5") no son la cantidad.
+        if (sistema != null && sistema.codigo.isNotEmpty()) s = s.replace(normalizar(sistema.codigo), " ")
+        val producto = antesDePara(s)
+        if (palabras(producto).any { it !in vacias }) s = producto
+        s = reUnidades.replace(reMedidas.replace(s, " "), " ")
+        val dichas = palabras(s)
+        val docena = dichas.indexOfFirst { it == "docena" || it == "docenas" }
+        if (docena >= 0) {
+            val previa = dichas.getOrNull(docena - 1) ?: ""
+            return if (previa == "media") 6 else 12 * (previa.toIntOrNull() ?: numeros[previa] ?: 1).coerceIn(1, 80)
+        }
+        val delNombre = palabras((sistema?.nombre ?: "") + " " + (sistema?.modelo ?: "")).toSet()
+        dichas.forEachIndexed { i, p ->
+            // "Big Blue 20" es el nombre del producto; "20 Big Blue" sí es la cantidad.
+            val n = p.toIntOrNull()
+            if (n != null && n in 1..999 && (i == 0 || p !in delNombre)) return n
+            numeros[p]?.let { return it }
+        }
         return 1
     }
 
-    /** El sistema del catálogo que más palabras comparte con el texto (o con su código). */
-    fun buscarSistema(segmento: String, catalogo: List<Sistema>): Sistema? {
-        val norm = normalizar(segmento)
-        catalogo.firstOrNull { it.codigo.isNotBlank() && norm.contains(normalizar(it.codigo)) }?.let { return it }
-        val del = palabras(segmento).filter { it !in palabrasVacias && it.toIntOrNull() == null }.toSet()
+    /** El sistema del catálogo que más se parece al texto, por código, nombre o tamaño. */
+    fun buscarSistema(segmento: String, catalogo: List<Sistema>): Sistema? = mejorSistema(segmento, catalogo)?.sistema
+
+    /** `parecido` dice cuánto de lo dicho coincide (0 a 1), sin contar código ni tamaño. */
+    private class Hallazgo(val sistema: Sistema, val parecido: Double, val porCodigo: Boolean)
+
+    private fun mejorSistema(seg: String, catalogo: List<Sistema>): Hallazgo? {
+        val norm = normalizar(seg)
+        // El código más largo gana: "KV3007-01" también contiene "KV3007".
+        catalogo.filter { it.activo && it.codigo.length >= 3 && norm.contains(normalizar(it.codigo)) }
+            .maxByOrNull { it.codigo.length }?.let { return Hallazgo(it, 1.0, true) }
+        val del = palabras(antesDePara(norm))
+            .filter { it !in vacias && it !in deTiempo && it !in deCantidad && it.toIntOrNull() == null }.toSet()
         if (del.isEmpty()) return null
-        var mejor: Sistema? = null
-        var mejorPuntos = 0.0
-        catalogo.filter { it.activo }.forEach { s ->
-            val suyas = palabras(s.nombre + " " + s.modelo).filter { it !in palabrasVacias }.toSet()
-            if (suyas.isEmpty()) return@forEach
-            // Cuenta coincidencias exactas y por raíz (filtro/filtros, osmosis/osmosi).
-            val puntos = del.sumOf { p ->
+        val tamanos = decimales(seg)
+        var mejor: Hallazgo? = null
+        var puntos = 0.0
+        for (s in catalogo) {
+            if (!s.activo) continue
+            val suyas = palabras(s.nombre + " " + s.modelo).filter { it !in vacias }.toSet()
+            if (suyas.isEmpty()) continue
+            val aciertos = del.sumOf { w ->
                 when {
-                    p in suyas -> 1.0
-                    suyas.any { it.length >= 4 && p.length >= 4 && (it.startsWith(p.take(5)) || p.startsWith(it.take(5))) } -> 0.8
+                    w in suyas -> 1.0
+                    suyas.any { it.length >= 4 && w.length >= 4 && (it.startsWith(w.take(5)) || w.startsWith(it.take(5))) } -> 0.8
                     else -> 0.0
                 }
-            } / suyas.size
-            if (puntos > mejorPuntos) { mejorPuntos = puntos; mejor = s }
+            }
+            // Pesa más cuánto de lo dicho coincide que lo largo del nombre en el catálogo.
+            val parecido = 0.7 * aciertos / del.size + 0.3 * aciertos / suyas.size
+            var p = parecido
+            // Si se dijo un tamaño (1.5, 2.5…), gana el sistema de ese tamaño.
+            if (tamanos.isNotEmpty() && p > 0) p += if (decimales(s.nombre + " " + s.modelo).any { it in tamanos }) 1.0 else -0.1
+            if (p > puntos) { puntos = p; mejor = Hallazgo(s, parecido, false) }
         }
-        return if (mejorPuntos >= 0.25) mejor else null
+        return if (puntos >= 0.35) mejor else null
     }
 
-    private fun buscarCliente(segmento: String, clientes: List<Cliente>): Cliente? {
-        val m = Regex("\\bpara\\s+(?:el\\s+|la\\s+)?(.+)$").find(normalizar(segmento)) ?: return null
-        val despues = m.groupValues[1]
+    private fun decimales(t: String): Set<String> = reDecimales.findAll(t).map { it.value.replace(',', '.') }.toSet()
+
+    private fun buscarCliente(seg: String, clientes: List<Cliente>): Cliente? {
+        val n = normalizar(seg)
+        val r = reParaQuien.find(n) ?: return null
+        val despues = n.substring(r.range.last + 1)
         if (despues.startsWith("inventario")) return null
-        val dichas = palabras(despues).filter { it !in palabrasVacias && it !in dias.keys }
+        val dichas = palabras(despues).filter { it !in vacias && it !in deTiempo && it !in diasSemana }.toSet()
         if (dichas.isEmpty()) return null
-        return clientes
-            .map { c -> c to palabras(c.nombre).count { it in dichas } }
-            .filter { it.second > 0 }
-            .maxByOrNull { it.second }
-            ?.first
+        // Gana el que tenga más palabras iguales; si empatan, el de nombre más corto ("María" antes que "María López").
+        var mejor: Cliente? = null
+        var masIguales = 0
+        var menosSobran = 0
+        for (c in clientes) {
+            val suyas = palabras(c.nombre).filter { it !in vacias }
+            val iguales = suyas.count { it in dichas }
+            val sobran = suyas.size - iguales
+            if (iguales > masIguales || (iguales > 0 && iguales == masIguales && sobran < menosSobran)) {
+                mejor = c; masIguales = iguales; menosSobran = sobran
+            }
+        }
+        return mejor
+    }
+
+    /** "ósmosis y suavizador para María" son dos compras. "resina y carbón catalítico" es un solo producto. */
+    private fun separarPorY(seg: String, catalogo: List<Sistema>): List<String> {
+        val r = reY.find(seg) ?: return listOf(seg)
+        val izq = seg.substring(0, r.range.first)
+        val der = seg.substring(r.range.last + 1)
+        val a = mejorSistema(izq, catalogo)
+        val b = mejorSistema(der, catalogo)
+        if (a == null || b == null || a.sistema.id == b.sistema.id) return listOf(seg)
+        val junto = mejorSistema(seg, catalogo)
+        if (junto != null && !junto.porCodigo && junto.parecido >= minOf(a.parecido, b.parecido)) return listOf(seg)
+        val para = if (rePara.containsMatchIn(izq)) null else rePara.find(der)
+        val primera = if (para == null) izq else izq + " " + der.substring(para.range.first)
+        return listOf(primera) + separarPorY(der, catalogo)
     }
 
     fun organizar(
@@ -109,16 +159,18 @@ object OrganizadorCompras {
         hoy: LocalDate = LocalDate.now(),
     ): List<LineaCompraBorrador> {
         val fecha = fechaDelTexto(texto, hoy)
-        return texto
-            .split(Regex("[,;\\n]+|\\s+y\\s+(?=\\d|un |una |dos |tres |cuatro |cinco |seis )"))
+        val separado = reYConCantidad.replace(reComaDecimal.replace(texto) { "${it.groupValues[1]}.${it.groupValues[2]}" }, ",")
+        return separado.split(',', ';', '\n')
             .map { it.trim() }
-            .filter { seg -> seg.isNotBlank() && palabras(seg).any { it !in palabrasVacias && it !in dias.keys && it != "manana" && it != "hoy" } }
+            .filter { seg -> palabras(seg).any { it !in vacias && it !in deTiempo && it !in diasSemana } }
+            .flatMap { separarPorY(it, catalogo) }
             .map { seg ->
                 val inventario = normalizar(seg).contains("inventario")
+                val sistema = buscarSistema(seg, catalogo)
                 LineaCompraBorrador(
                     textoOriginal = seg,
-                    cantidad = cantidad(seg),
-                    sistema = buscarSistema(seg, catalogo),
+                    cantidad = cantidad(seg, sistema),
+                    sistema = sistema,
                     cliente = if (inventario) null else buscarCliente(seg, clientes),
                     paraInventario = inventario,
                     fechaLimite = fecha,

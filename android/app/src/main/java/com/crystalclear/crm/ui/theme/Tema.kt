@@ -25,8 +25,8 @@ private val AzulClaroTexto = Color(0xFF6CB4F0)
 private val Claro = lightColorScheme(
     primary = Azul,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCEBFA),
-    onPrimaryContainer = Color(0xFF0B3F6E),
+    primaryContainer = Color(0xFFE6F0FA),
+    onPrimaryContainer = Color(0xFF0B4A80),
     inversePrimary = AzulClaroTexto,
     secondary = Color(0xFF0E7490),
     onSecondary = Color.White,
@@ -91,13 +91,25 @@ data class ColoresEstado(
     val alertaBoton: Color,
     val bienFondo: Color,
     val bienTexto: Color,
+    /** Verde firme para botones con texto blanco (vendido, recibido, instalado). */
+    val verdeFirme: Color,
+    /** Ámbar firme para botones con texto blanco (atrasado, borrar). */
+    val alertaFirme: Color,
     val neutroFondo: Color,
     val neutroTexto: Color,
     val acentoTexto: Color,
     /** Verde-azulado para compras e inventario. */
     val aguaFondo: Color,
     val aguaTexto: Color,
-    /** Degradado de la franja de marca (encabezado de Hoy). */
+    /** Facetas de la gota (FondoCristal). Sobre hondo, medio y agua se lee texto blanco. */
+    val cristalHondo: Color,
+    val cristalMedio: Color,
+    /** Acento de agua para barras y trazos. Con texto blanco encima no alcanza el contraste. */
+    val cristalClaro: Color,
+    /** El tono de agua más claro que todavía deja leer texto blanco encima. */
+    val cristalAgua: Color,
+    val sombra: Color,
+    /** Degradado de la franja de marca. */
     val marcaInicio: Color,
     val marcaFin: Color,
     /** Texto sobre la franja de marca. */
@@ -113,17 +125,21 @@ private val EstadoClaro = ColoresEstado(
     alertaFondo = Color(0xFFFFF4E5), alertaBorde = Color(0xFFF5D3A6), alertaTexto = Color(0xFF9A3412),
     alertaBoton = Color(0xFF9A3412), bienFondo = Color(0xFFE3F5EC), bienTexto = Color(0xFF166534),
     neutroFondo = Color(0xFFEEF2F6), neutroTexto = Color(0xFF334155), acentoTexto = Azul,
-    aguaFondo = Color(0xFFD5F1F7), aguaTexto = Color(0xFF0A5568),
-    marcaInicio = Color(0xFF0A4F8C), marcaFin = Color(0xFF1A78BD),
+    verdeFirme = Color(0xFF166534), alertaFirme = Color(0xFF9A3412),
+    aguaFondo = Color(0xFFE0F4F6), aguaTexto = Color(0xFF0E6E78),
+    cristalHondo = Color(0xFF083B70), cristalMedio = Color(0xFF0B5FA5),
+    cristalClaro = Color(0xFF2FA6CF), cristalAgua = Color(0xFF0C6C88),
+    sombra = Color(0xFF0B2B4A),
+    marcaInicio = Color(0xFF083B70), marcaFin = Color(0xFF0B5FA5),
     sobreMarca = Color.White,
     fondoLogo = Color.White,
     avatares = listOf(
-        Color(0xFFDBEAFE) to Color(0xFF1E3A8A),
-        Color(0xFFCFF4FC) to Color(0xFF155E75),
-        Color(0xFFD1FAE5) to Color(0xFF065F46),
-        Color(0xFFE0E7FF) to Color(0xFF3730A3),
-        Color(0xFFE2E8F0) to Color(0xFF1E293B),
-        Color(0xFFFEF3C7) to Color(0xFF92400E),
+        Color(0xFFDCEBFA) to Color(0xFF0B4A80),
+        Color(0xFFDDF3F1) to Color(0xFF0E6E62),
+        Color(0xFFFCE8D8) to Color(0xFF9A4A12),
+        Color(0xFFEDE4FB) to Color(0xFF5B3A9A),
+        Color(0xFFFBE3EA) to Color(0xFF9B2C4E),
+        Color(0xFFE6EEDC) to Color(0xFF3F6212),
     ),
     oscuro = false,
 )
@@ -132,17 +148,21 @@ private val EstadoOscuro = ColoresEstado(
     alertaFondo = Color(0xFF2A1A0E), alertaBorde = Color(0xFF5A3416), alertaTexto = Color(0xFFF8A867),
     alertaBoton = Color(0xFFB4551C), bienFondo = Color(0xFF0E2A1C), bienTexto = Color(0xFF7EE2A8),
     neutroFondo = Color(0xFF1E2630), neutroTexto = Color(0xFFCBD5E1), acentoTexto = AzulClaroTexto,
-    aguaFondo = Color(0xFF0F3A4A), aguaTexto = Color(0xFF8FDDEE),
-    marcaInicio = Color(0xFF0F2A44), marcaFin = Color(0xFF16466F),
+    verdeFirme = Color(0xFF1F7A45), alertaFirme = Color(0xFFB4551C),
+    aguaFondo = Color(0xFF0B2A2E), aguaTexto = Color(0xFF7FD6DE),
+    cristalHondo = Color(0xFF0A1E38), cristalMedio = Color(0xFF10406F),
+    cristalClaro = Color(0xFF2A8FB0), cristalAgua = Color(0xFF134F63),
+    sombra = Color.Black,
+    marcaInicio = Color(0xFF0A1E38), marcaFin = Color(0xFF10406F),
     sobreMarca = Color.White,
     fondoLogo = Color.Black,
     avatares = listOf(
-        Color(0xFF1E3A5F) to Color(0xFFBFDBFE),
-        Color(0xFF0E3B47) to Color(0xFFA5F3FC),
-        Color(0xFF0B3B30) to Color(0xFFA7F3D0),
-        Color(0xFF2A2F5E) to Color(0xFFC7D2FE),
-        Color(0xFF2A3340) to Color(0xFFE2E8F0),
-        Color(0xFF3D2E0A) to Color(0xFFFDE68A),
+        Color(0xFF12324F) to Color(0xFF9CCBF5),
+        Color(0xFF0E2E2B) to Color(0xFF86D9CC),
+        Color(0xFF3A2412) to Color(0xFFF4B27F),
+        Color(0xFF2A2140) to Color(0xFFC5B0F2),
+        Color(0xFF3B1A24) to Color(0xFFF2A5BB),
+        Color(0xFF24301A) to Color(0xFFB5D58B),
     ),
     oscuro = true,
 )
@@ -168,7 +188,7 @@ private val Tipografia = Typography(
 private val Formas = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(18.dp),
     large = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp),
 )
