@@ -78,7 +78,7 @@ enum Filtros {
 
     static func mensaje(_ c: Cliente, yo: String) -> String {
         let nombre = c.nombre.split(separator: " ").first.map(String.init) ?? c.nombre
-        return "Hola \(nombre), le saluda \(yo) de CrystalClear Water. Ya se acerca el cambio de filtros de su sistema. ¿Qué día le queda bien?"
+        return "Hola \(nombre), le saluda \(yo) de CrystalClear Water. Ya le toca el cambio de filtros de su sistema. ¿Qué día le queda bien?"
     }
 }
 extension Cliente {

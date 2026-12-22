@@ -79,7 +79,7 @@ object Filtros {
     fun cada(meses: Int): String = when (meses) { 12 -> "Cada año"; 24 -> "Cada 2 años"; else -> "Cada $meses meses" }
 
     fun mensaje(c: Cliente, yo: String): String =
-        "Hola ${c.nombre.trim().substringBefore(" ")}, le saluda $yo de CrystalClear Water. Ya se acerca el cambio de filtros de su sistema. ¿Qué día le queda bien?"
+        "Hola ${c.nombre.trim().substringBefore(" ")}, le saluda $yo de CrystalClear Water. Ya le toca el cambio de filtros de su sistema. ¿Qué día le queda bien?"
 }
 
 val Cliente.llevaFiltros: Boolean get() = estado == EstadoCliente.INSTALADO && filtrosCadaMeses > 0
