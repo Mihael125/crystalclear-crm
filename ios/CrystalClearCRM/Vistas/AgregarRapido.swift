@@ -112,9 +112,10 @@ struct AgregarRapidoView: View {
                 CampoTexto("Nombre", campo(\.nombre))
                 CampoTexto("Teléfono", campo(\.telefono)).keyboardType(.phonePad)
                 if !(borrador?.otroTelefono.isEmpty ?? true) { CampoTexto("Otro teléfono", campo(\.otroTelefono)).keyboardType(.phonePad) }
-                // Completo y en varias líneas si hace falta: hay que poder compararlo letra por letra.
-                FilaForma("Correo") {
-                    TextField("Agregar", text: Binding(get: { borrador?.correo ?? "" }, set: { borrador?.correo = $0.filter { !$0.isWhitespace } }), axis: .vertical)
+                // A todo lo ancho y en un solo renglón: partido, iOS le agrega un guion que no es del correo.
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Correo").foregroundStyle(Color.textoSecundario)
+                    TextField("Agregar", text: campo(\.correo))
                         .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityLabel("Correo")
                 }
                 CampoTexto("Dirección", campo(\.direccion))
