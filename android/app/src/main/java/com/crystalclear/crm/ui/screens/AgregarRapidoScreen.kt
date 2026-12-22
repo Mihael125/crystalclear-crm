@@ -229,7 +229,7 @@ fun AgregarRapidoScreen(
                 repo.duplicado(actual)?.let { otro ->
                     AvisoAlerta("Ese teléfono ya es de ${otro.nombre} (${otro.estado.etiqueta}). Revisa antes de guardarlo dos veces.")
                 }
-                if (lineas.isNotEmpty()) ResumenCaptura(actual, captura)
+                if (lineas.isNotEmpty()) ResumenCaptura(actual, captura, lineas)
                 Ficha(actual, conOtroTelefono) { borrador = it; corregido = true }
                 PrimeraLlamada(agendar, { agendar = it }, fecha) { fecha = it }
                 CampoForma("Notas", actual.notas, { borrador = actual.copy(notas = it); corregido = true }, lineas = 3)
@@ -390,7 +390,8 @@ private fun BotonCaptura(leyendo: Boolean, onClick: () -> Unit) {
 
 /** Qué se encontró en la captura y qué falta, junto a la imagen para comparar. */
 @Composable
-private fun ResumenCaptura(b: Cliente, captura: Uri?) {
+private fun ResumenCaptura(b: Cliente, captura: Uri?, lineas: List<LineaCaptura>) {
+    val correoDudoso = remember(lineas, b.correo) { Captura.correoDudoso(lineas, b.correo) }
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(null, captura) {
         value = captura?.let { uri -> withContext(Dispatchers.IO) { miniaturaDe(context, uri) } }
@@ -420,7 +421,8 @@ private fun ResumenCaptura(b: Cliente, captura: Uri?) {
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    if (b.otroTelefono.isEmpty()) "Compáralo con la captura: a veces confunde una letra o un número."
+                    if (correoDudoso) "Compara bien el correo: puede llevar un guion bajo (_) que no se alcanza a leer."
+                    else if (b.otroTelefono.isEmpty()) "Compáralo con la captura: a veces confunde una letra o un número."
                     else "Hay más de un teléfono. Revisa que el principal sea el correcto.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

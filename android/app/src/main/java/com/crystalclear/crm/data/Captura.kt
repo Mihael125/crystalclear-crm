@@ -56,7 +56,7 @@ object Captura {
         val base = Organizador.cliente(sinContacto)
         return Cliente(
             id = UUID.randomUUID().toString(), nombre = quien, telefono = tels.getOrNull(0) ?: "",
-            otroTelefono = tels.getOrNull(1) ?: "", correo = correo, direccion = base.direccion, ciudad = base.ciudad,
+            otroTelefono = tels.getOrNull(1) ?: "", correo = conGuionBajo(limpias, correo, quien), direccion = base.direccion, ciudad = base.ciudad,
             origen = Organizador.origen(todo), sistemaInteres = Organizador.interes(todo),
         )
     }
@@ -132,6 +132,33 @@ object Captura {
             val c = m.value.filterNot { it.isWhitespace() }.lowercase()
             if (c.endsWith(".con")) c.dropLast(1) + "m" else c
         }.filter { !it.endsWith("@$DOMINIO_PROPIO") }.distinct()
+
+    private val antesDeCorreo = setOf("es", "correo", "email", "mail", "e", "a", "al", "is", "at", "to", "en", "o", "u", "y", "and", "or", "mi", "my",
+        "electronico", "address", "cc", "de", "from", "seria", "por", "con", "via", "me")
+
+    /** El lector de Google cambia "_" por un espacio: "carmen_ortiz@…" llega como "carmen ortiz@…". Devuelve esa palabra suelta. */
+    private fun palabraSuelta(lineas: List<LineaCaptura>, correo: String): String? {
+        val usuario = correo.substringAfterLast('_').substringBefore('@')
+        for (l in lineas) for (m in reCorreo.findAll(l.texto)) {
+            if (usuario.isEmpty() || !m.value.lowercase().startsWith(usuario)) continue
+            val antes = l.texto.substring(0, m.range.first)
+            if (!antes.endsWith(' ')) continue
+            val p = antes.trimEnd().substringAfterLast(' ')
+            if (p.length >= 2 && p.all { it in 'a'..'z' || it in '0'..'9' || it == '.' } && !p.endsWith('.') && p !in antesDeCorreo) return p
+        }
+        return null
+    }
+
+    private fun conGuionBajo(lineas: List<LineaCaptura>, correo: String, nombre: String): String {
+        if (correo.isEmpty()) return correo
+        val p = palabraSuelta(lineas, correo) ?: return correo
+        // Solo se une si es parte del nombre; si no, se avisa y decide la persona.
+        return if (Organizador.normalizar(p) in Organizador.palabras(nombre)) "${p}_$correo" else correo
+    }
+
+    /** true = al correo le puede faltar un guion bajo; hay que compararlo con la captura. */
+    fun correoDudoso(lineas: List<LineaCaptura>, correo: String): Boolean =
+        correo.isNotEmpty() && palabraSuelta(lineas.map { it.copy(texto = limpiar(it.texto)) }, correo) != null
 
     internal fun nombre(lineas: List<LineaCaptura>, correo: String, equipo: List<Miembro> = emptyList()): String {
         val delEquipo = equipo.map { Organizador.palabras(it.nombre).toSet() }.filter { it.isNotEmpty() }

@@ -5,6 +5,28 @@ import org.junit.Test
 
 /** Los casos sin imagen de ios/PruebasCaptura/main.swift, y el orden de lectura. */
 class CapturaTest {
+    private fun renglones(vararg t: String) = t.mapIndexed { i, x -> LineaCaptura(i, x, i / 10.0) }
+
+    @Test fun guionBajoPerdido() {
+        val l = renglones("Hola buenas tardes, soy Carmen Ortiz.", "Mi correo es carmen ortiz@outlook.com", "346 555 0133")
+        val c = Captura.cliente(l)
+        org.junit.Assert.assertEquals("carmen_ortiz@outlook.com", c.correo)
+        org.junit.Assert.assertTrue(Captura.correoDudoso(l, c.correo))
+    }
+    @Test fun correoNormalNoCambia() {
+        for (t in listOf("Mi correo es carmen.ortiz@outlook.com", "Carmen Ortiz ortiz@outlook.com", "Email: ortiz@outlook.com", "ortiz@outlook.com")) {
+            val l = renglones("Soy Carmen Ortiz.", t)
+            val c = Captura.cliente(l)
+            org.junit.Assert.assertEquals(if ("carmen.ortiz" in t) "carmen.ortiz@outlook.com" else "ortiz@outlook.com", c.correo)
+            org.junit.Assert.assertFalse(t, Captura.correoDudoso(l, c.correo))
+        }
+    }
+    @Test fun palabraDesconocidaSoloAvisa() {
+        val l = renglones("Soy Carmen Ortiz.", "azul casa77@outlook.com")
+        org.junit.Assert.assertEquals("casa77@outlook.com", Captura.cliente(l).correo)
+        org.junit.Assert.assertTrue(Captura.correoDudoso(l, "casa77@outlook.com"))
+    }
+
     private fun l(vararg t: String) = t.mapIndexed { i, x -> LineaCaptura(i, x, y = i / 10.0) }
 
     @Test fun casosSueltos() {
