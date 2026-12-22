@@ -72,7 +72,7 @@ telefonoB.estado = .VENDIDO; telefonoB.proximaLlamada = nil
 igual(telefonoB.cambios, ["estado": .texto("VENDIDO"), "proximaLlamada": .nulo], "quitar la llamada manda nulo")
 let juntos = leido.con(telefonoB.cambios).con(telefonoA.cambios)
 igual(juntos.estado, .VENDIDO, "queda lo de un teléfono"); igual(juntos.notas, "Tiene pozo", "y lo del otro"); igual(juntos.cambios, [:], "ya guardado no se repite")
-igual(Cliente(id: "n", nombre: "Nuevo", telefono: "").cambios.count, 19, "uno nuevo manda todos los campos")
+igual(Cliente(id: "n", nombre: "Nuevo", telefono: "").cambios.count, 21, "uno nuevo manda todos los campos")
 var compraLeida = Compra(id: "k", datos: ["sistemaId": "sal", "cantidad": 3, "clienteId": NSNull(), "fechaLimite": "2026-12-25", "estado": "POR_APROBAR", "agregadaPor": "Ana"])
 igual(compraLeida.cambios, [:], "compra sin cambios"); igual(compraLeida.cantidad, 3, "cantidad de la nube")
 compraLeida.cantidad = 5

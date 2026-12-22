@@ -38,7 +38,7 @@ class ModelosTest {
         val juntos = leido.con(telefonoB.cambios).con(telefonoA.cambios)
         assertEquals(EstadoCliente.VENDIDO, juntos.estado); assertEquals("Tiene pozo", juntos.notas)
         assertEquals("ya guardado no se repite", emptyMap<String, Any?>(), juntos.cambios)
-        assertEquals("uno nuevo manda todos los campos", 19, Cliente("n", "Nuevo", "").cambios.size)
+        assertEquals("uno nuevo manda todos los campos", 21, Cliente("n", "Nuevo", "").cambios.size)
     }
 
     @Test fun compras() {
