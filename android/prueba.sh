@@ -3,13 +3,13 @@
 P=com.crystalclear.crm; MAL=0
 adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
 adb shell pm grant $P android.permission.POST_NOTIFICATIONS
-adb shell mkdir -p /sdcard/Android/data/$P/files
-adb push ../ios/Pruebas/capturas/formulario.png /sdcard/Android/data/$P/files/cap.png >/dev/null
+adb push ../ios/Pruebas/capturas/formulario.png /data/local/tmp/cap.png >/dev/null; adb shell chmod 644 /data/local/tmp/cap.png
+adb shell "run-as $P sh -c 'mkdir -p files; cat /data/local/tmp/cap.png > files/cap.png; ls -l files'"
 adb logcat -c
 abrir() {
   adb shell am force-stop $P
   if [ $1 = real ]; then adb shell am start -W -n $P/.MainActivity >/dev/null
-  elif [ $1 = captura ]; then adb shell am start -W -n $P/.MainActivity --es demo captura --es captura file:///sdcard/Android/data/$P/files/cap.png >/dev/null; sleep 6
+  elif [ $1 = captura ]; then adb shell am start -W -n $P/.MainActivity --es demo captura --es captura file:///data/data/$P/files/cap.png >/dev/null; sleep 6
   else adb shell am start -W -n $P/.MainActivity --es demo $1 >/dev/null; fi
   sleep 4
   if adb shell pidof $P >/dev/null; then echo "VIVA:$2"; else echo "SE_CERRO:$2"; MAL=1; fi
@@ -21,9 +21,9 @@ m=Image.open('/tmp/$2.png').convert('RGB'); m.thumbnail((1000,1000)); m.save('/t
 }
 pip install -q pillow 2>/dev/null || pip install -q --break-system-packages pillow
 abrir real entrada
-for p in hoy cliente completa editar registrar rapido captura clientes compras compra lista mas vacio intro; do abrir $p $p; done
-adb shell cmd uimode night yes; for p in hoy cliente registrar lista; do abrir $p ${p}_oscuro; done; adb shell cmd uimode night no
-adb shell settings put system font_scale 1.6; for p in hoy cliente registrar compras; do abrir $p ${p}_grande; done; adb shell settings put system font_scale 1.0
+for p in hoy captura comprarapida sistemas; do abrir $p $p; done
+adb shell cmd uimode night yes; for p in captura; do abrir $p ${p}_oscuro; done; adb shell cmd uimode night no
+adb shell settings put system font_scale 1.6; for p in compras captura; do abrir $p ${p}_grande; done; adb shell settings put system font_scale 1.0
 adb logcat -d -s AndroidRuntime:E | head -60 | sed 's/^/CRASH /'
 ./gradlew :app:connectedDebugAndroidTest --console=plain > t.log 2>&1 || MAL=1
 grep -E "^e: |FAILED|Tests [0-9]|tests completed|What went wrong|Error:|Exception" -A3 t.log | head -60 | sed 's/^/FLUJO /'

@@ -42,6 +42,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.crystalclear.crm.data.LoginGoogle
 import com.crystalclear.crm.data.Nube
 import com.google.firebase.auth.FirebaseAuth
@@ -324,11 +327,16 @@ fun App(
                                 onClick = { pestana(p.pantalla) },
                                 icon = { Icon(if (seleccionada) p.iconoActivo else p.icono, null) },
                                 label = {
-                                    Text(
-                                        p.texto,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (seleccionada) FontWeight.Bold else FontWeight.Medium,
-                                    )
+                                    // Con letra muy grande, "Compras" se partía en dos renglones.
+                                    val d = LocalDensity.current
+                                    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale.coerceAtMost(1.15f))) {
+                                        Text(
+                                            p.texto,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (seleccionada) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1, softWrap = false,
+                                        )
+                                    }
                                 },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
