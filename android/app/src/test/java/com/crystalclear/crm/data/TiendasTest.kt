@@ -68,14 +68,4 @@ class TiendasTest {
         assertEquals("301541234", Tienda.numeroHomeDepot("https://www.homedepot.com/p/301541234?x=1"))
         assertEquals(null, Tienda.numeroHomeDepot("https://www.homedepot.com/cart"))
     }
-
-    @Test fun catalogosIncluidos() {
-        for (c in CatalogoIncluido.entries) {
-            val a = Importador.leer(java.io.File("src/main/assets/" + c.archivo).readText())!!
-            assertEquals(c.cuantas, a.productos.size); assertEquals(c.name, a.proveedor.tienda)
-            val m = a.productos.first { it.id == c.muestraId }
-            assertEquals(c.muestraCodigo, m.codigo); assertEquals(true, m.foto.isNotEmpty())
-            if (c == CatalogoIncluido.HOMEDEPOT) for (p in a.productos) assertEquals(p.codigo, Tienda.numeroHomeDepot(p.enlace))
-        }
-    }
 }

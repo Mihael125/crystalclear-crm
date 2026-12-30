@@ -142,4 +142,15 @@ class FlujosTest {
             pantalla.waitUntil(8000) { repo.compras.count { it.sistemaId.startsWith("hd_") && it.estado == EstadoCompra.COMPRADA } == 2 }
         } finally { com.crystalclear.crm.ui.screens.paginaDePrueba = null }
     }
+
+    @Test fun catalogosIncluidos() {
+        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        for (c in com.crystalclear.crm.data.CatalogoIncluido.entries) {
+            val a = com.crystalclear.crm.data.Importador.leer(ctx.assets.open(c.archivo).bufferedReader().use { it.readText() })!!
+            assertEquals(c.cuantas, a.productos.size); assertEquals(c.name, a.proveedor.tienda)
+            val m = a.productos.first { it.id == c.muestraId }
+            assertEquals(c.muestraCodigo, m.codigo); assertTrue(m.foto.isNotEmpty())
+            if (c.name == "HOMEDEPOT") for (p in a.productos) assertEquals(p.codigo, com.crystalclear.crm.data.Tienda.numeroHomeDepot(p.enlace))
+        }
+    }
 }
