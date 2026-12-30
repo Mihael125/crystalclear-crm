@@ -11,6 +11,9 @@ window.cc = window.cc || (function () {
     campo.dispatchEvent(new Event('change', { bubbles: true }))
     campo.blur()
   }
+  // La página se dibuja antes de estar viva: lo que se escriba o toque antes se pierde.
+  var nacida = Date.now()
+  function viva(e) { return !document.querySelector('script[src]') || Object.keys(e).some(function (k) { return k.indexOf('__react') === 0 }) || Date.now() - nacida > 12000 }
   function r(estado, mas) { var o = mas || {}; o.estado = estado; return JSON.stringify(o) }
   function bloqueada() {
     var t = texto(document.body).slice(0, 3000)
@@ -31,7 +34,7 @@ window.cc = window.cc || (function () {
     if (bloqueada()) return r('bloqueada')
     var cuadro = [].find.call(document.querySelectorAll('textarea'), visible)
     var boton = [].find.call(document.querySelectorAll('button, input[type=submit]'), function (b) { return visible(b) && /^add to cart$/i.test(texto(b) || b.value || '') })
-    if (!cuadro || !boton) return r('cargando')
+    if (!cuadro || !boton || !viva(cuadro)) return r('cargando')
     if (!enviada) { escribir(cuadro, lista); enviada = Date.now(); setTimeout(function () { boton.click() }, 400); return r('enviando') }
     if (Date.now() - enviada < 1500) return r('enviando')
     if (/add to cart unsuccessful/i.test(texto(document.body))) {
@@ -77,7 +80,7 @@ window.cc = window.cc || (function () {
       return r('agregando')
     }
     var c = cajaDeCompra()
-    if (!c) return r('cargando')
+    if (!c || !viva(c.boton)) return r('cargando')
     if (!puesta) {
       puesta = true
       if (c.campo && c.campo.value !== String(cantidad)) escribir(c.campo, cantidad)

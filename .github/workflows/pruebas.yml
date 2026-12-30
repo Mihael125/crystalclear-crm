@@ -43,7 +43,7 @@ jobs:
           abrir() { xcrun simctl launch $ID com.crystalclear.crm -demo $1 "$PWD/Pruebas/capturas/formulario.png" >/dev/null; sleep ${4:-4}; viva $2; foto $2; xcrun simctl terminate $ID com.crystalclear.crm || true; }
           xcrun simctl launch $ID com.crystalclear.crm; sleep 12; viva login; foto login; xcrun simctl terminate $ID com.crystalclear.crm
           for p in pedido tienda tiendahd; do abrir $p $p "" 7; done
-          abrir tiendash tiendash "" 30
+          abrir tiendash tiendash "" 45
           xcrun simctl ui $ID appearance dark
           for p in pedido; do abrir $p ${p}_oscuro; done
           xcrun simctl ui $ID appearance light
