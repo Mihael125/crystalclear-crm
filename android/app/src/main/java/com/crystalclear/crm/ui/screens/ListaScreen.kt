@@ -1,5 +1,7 @@
 package com.crystalclear.crm.ui.screens
 
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.foundation.clickable
 import com.crystalclear.crm.ui.components.BotonPrincipal
 import com.crystalclear.crm.data.Tienda
 import androidx.compose.runtime.setValue
@@ -76,7 +78,7 @@ import kotlinx.coroutines.launch
 
 /** Lista de compra exacta: una hoja de pedido por proveedor y lo que ya viene en camino. */
 @Composable
-fun ListaScreen(repo: Repositorio, padding: PaddingValues) {
+fun ListaScreen(repo: Repositorio, padding: PaddingValues, onArmar: () -> Unit) {
     val context = LocalContext.current
     val vibrar = LocalHapticFeedback.current
     val alcance = rememberCoroutineScope()
@@ -123,6 +125,7 @@ fun ListaScreen(repo: Repositorio, padding: PaddingValues) {
                 )
             }
         }
+        item(key = "armar") { BotonCapsula("Armar pedido con fotos", Icons.Outlined.GridView, onArmar) }
         if (grupos.isEmpty()) {
             item(key = "vacio") { EstadoVacio(Icons.Outlined.Checklist, "No hay nada aprobado por comprar.") }
         }
@@ -263,6 +266,7 @@ private fun BotonCarrito(g: GrupoProveedor, tienda: Tienda) {
 
 @Composable
 private fun LineaPedido(l: LineaLista, marcada: Boolean, onMarcar: () -> Unit) {
+    val context = LocalContext.current
     val gris = MaterialTheme.colorScheme.onSurfaceVariant
     val para = l.clientes.map { it.nombre } + if (l.paraInventario) listOf("inventario") else emptyList()
     val precio = l.sistema.precio?.let { dinero(it * l.cantidad) } ?: ""
@@ -272,7 +276,10 @@ private fun LineaPedido(l: LineaLista, marcada: Boolean, onMarcar: () -> Unit) {
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CantidadCompra(l.cantidad)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            CantidadCompra(l.cantidad)
+            FotoPieza(l.sistema, 54.dp)
+        }
         Column(Modifier.weight(1f).alpha(if (marcada) 0.5f else 1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 l.sistema.nombre,
@@ -283,6 +290,13 @@ private fun LineaPedido(l: LineaLista, marcada: Boolean, onMarcar: () -> Unit) {
             Text("Para " + para.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = gris)
             if (referencia.isNotEmpty()) Text(referencia, style = MaterialTheme.typography.bodySmall, color = gris)
             Box(Modifier.padding(top = 4.dp)) { FechaLimiteCompra(l.fechaLimite) }
+            if (l.sistema.enlace.startsWith("https://")) {
+                Text(
+                    "Ver en la tienda",
+                    Modifier.clickable(role = Role.Button) { abrirProducto(context, l.sistema.enlace) }.padding(vertical = 10.dp),
+                    style = MaterialTheme.typography.labelLarge, color = LocalColoresEstado.current.acentoTexto,
+                )
+            }
         }
         CasillaComprado(marcada, "Marcar como comprado: ${l.sistema.nombre}", onMarcar)
     }

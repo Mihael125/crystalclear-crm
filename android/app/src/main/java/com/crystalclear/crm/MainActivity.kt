@@ -1,5 +1,6 @@
 package com.crystalclear.crm
 
+import com.crystalclear.crm.ui.screens.ArmarPedidoScreen
 import com.crystalclear.crm.ui.screens.FiltrosScreen
 import android.Manifest
 import android.os.Build
@@ -100,6 +101,7 @@ sealed interface Pantalla {
     data object Sistemas : Pantalla
     data object CompraRapida : Pantalla
     data object Filtros : Pantalla
+    data object ArmarPedido : Pantalla
     data class EditarCliente(val id: String) : Pantalla
     data class Instalado(val id: String) : Pantalla
     /** compraId null = compra nueva para ese cliente. */
@@ -161,7 +163,9 @@ class MainActivity : ComponentActivity() {
         if (demo != null) {
             val captura = intent.getStringExtra("captura")?.let(android.net.Uri::parse)
             repo.cargarDemo(vacio = demo == "vacio")
-            if (demo == "tienda") repo.compras.removeAll { it.id !in listOf("k5", "k6", "k7") }
+            if (demo == "tienda" || demo == "pedido" || demo == "sistemas") com.crystalclear.crm.ui.screens.cargarSupplyHouse(this, repo)
+            if (demo == "pedido") { repo.pedir("sh_UC594LF", 60); repo.pedir("sh_970-112", 40) }
+            if (demo == "tienda") { repo.pedir("sh_PXLE075", 25); repo.pasarPedidoALista(); repo.compras.removeAll { it.id in listOf("k1", "k2", "k3", "k4") } }
             setContent {
                 CrystalClearTema {
                     when (demo) {
@@ -304,6 +308,7 @@ fun App(
         Pantalla.Sistemas -> "Catálogo de sistemas"
         Pantalla.CompraRapida -> "Compra rápida"
         Pantalla.Filtros -> "Cambio de filtros"
+        Pantalla.ArmarPedido -> "Armar pedido"
         else -> ""
     }
 
@@ -406,7 +411,8 @@ fun App(
                 Pantalla.Filtros -> FiltrosScreen(repo, padding) { ir(Pantalla.Cliente(it)) }
                 Pantalla.Clientes -> ClientesScreen(repo, padding) { ir(Pantalla.Cliente(it)) }
                 Pantalla.Compras -> ComprasScreen(repo, padding) { ir(Pantalla.EditarCompra(it)) }
-                Pantalla.Lista -> ListaScreen(repo, padding)
+                Pantalla.Lista -> ListaScreen(repo, padding) { ir(Pantalla.ArmarPedido) }
+                Pantalla.ArmarPedido -> ArmarPedidoScreen(repo, padding) { pestana(Pantalla.Lista) }
                 Pantalla.Mas -> MasScreen(
                     repo, padding,
                     onPerfil = { ir(Pantalla.Perfil) },
@@ -414,6 +420,7 @@ fun App(
                     onSistemas = { ir(Pantalla.Sistemas) },
                     onCompraRapida = { ir(Pantalla.CompraRapida) },
                     onFiltros = { ir(Pantalla.Filtros) },
+                    onArmar = { ir(Pantalla.ArmarPedido) },
                     onCerrarSesion = onCerrarSesion,
                 )
                 Pantalla.Perfil -> PerfilScreen(repo, padding) { cerrar(Pantalla.Perfil) }
@@ -479,5 +486,6 @@ private fun pantallaDemo(nombre: String): Pantalla = when (nombre) {
     "filtros" -> Pantalla.Filtros
     "proveedores" -> Pantalla.Proveedores
     "tienda" -> Pantalla.Lista
+    "pedido" -> Pantalla.ArmarPedido
     else -> Pantalla.Hoy
 }

@@ -153,13 +153,13 @@ private fun encontrar(clientes: List<Cliente>, busqueda: String, filtro: EstadoC
 }
 
 @Composable
-private fun Buscador(texto: String, onCambio: (String) -> Unit) {
+internal fun Buscador(texto: String, ejemplo: String = "Nombre, teléfono, ciudad o notas", onCambio: (String) -> Unit) {
     val foco = LocalFocusManager.current
     OutlinedTextField(
         value = texto,
         onValueChange = onCambio,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        placeholder = { Text("Nombre, teléfono, ciudad o notas") },
+        placeholder = { Text(ejemplo) },
         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
         trailingIcon = if (texto.isEmpty()) null else {
             { IconButton(onClick = { onCambio("") }) { Icon(Icons.Outlined.Close, contentDescription = "Borrar la búsqueda") } }

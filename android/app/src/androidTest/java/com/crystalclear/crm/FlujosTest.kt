@@ -110,4 +110,17 @@ class FlujosTest {
         esperar("Todos están al día")
         assertEquals(java.time.LocalDate.now(), repo.clientes.first { it.id == "7" }.ultimoCambioFiltros)
     }
+
+    @Test fun armarPedidoConFotos() {
+        abrir(Pantalla.ArmarPedido)
+        esperar("Cargar las 17 piezas"); tocar("Cargar las 17 piezas")
+        pantalla.waitUntil(8000) { repo.sistemas.count { it.id.startsWith("sh_") } == 17 }
+        val s = repo.sistemas.first { it.codigo == "UC594LF" }
+        assertEquals("\$7.03", s.costo); assertEquals(10, s.caja); assertTrue(s.foto.length > 1000); assertEquals("sh", s.proveedorId)
+        pantalla.waitForIdle(); pantalla.onAllNodes(hasText("Caja de", substring = true) and hasClickAction()).onFirst().performClick()
+        esperar("Agregar a la lista"); tocar("Agregar a la lista")
+        esperar("Ver la lista"); tocar("Ver la lista")
+        pantalla.waitUntil(8000) { repo.compras.any { it.sistemaId.startsWith("sh_") && it.cantidad >= 10 && it.estado == EstadoCompra.APROBADA } }
+        esperar("Lista de compra")
+    }
 }

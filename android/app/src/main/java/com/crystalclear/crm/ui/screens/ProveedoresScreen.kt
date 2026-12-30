@@ -1,5 +1,12 @@
 package com.crystalclear.crm.ui.screens
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.Download
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -179,6 +186,20 @@ fun SistemasScreen(repo: Repositorio, padding: PaddingValues) {
     val vibrar = LocalHapticFeedback.current
     var editando by remember { mutableStateOf<Sistema?>(null) }
     val puedeEditar = repo.esDueno
+    val context = LocalContext.current
+    var cargadas by remember { mutableStateOf<Int?>(null) }
+    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val texto = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
+            cargadas = repo.importar(texto.orEmpty())
+        }
+    }
+    cargadas?.let { n ->
+        AlertDialog(
+            onDismissRequest = { cargadas = null }, title = { Text("Catálogo cargado") }, text = { Text("$n productos con foto y precio.") },
+            confirmButton = { TextButton({ cargadas = null }) { Text("Listo") } },
+        )
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(padding),
@@ -190,13 +211,19 @@ fun SistemasScreen(repo: Repositorio, padding: PaddingValues) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(
-                        "Sacado de las facturas de Waterworld y Safeway. El costo es lo que pagas por unidad, ya con descuento.",
+                        "Sacado de tus facturas. El costo es lo que pagas por unidad, ya con descuento o por caja.",
                         Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
             }
+        }
+        if (puedeEditar && repo.faltaSupplyHouse) item(key = "supplyhouse") {
+            BotonCapsula("Cargar las 17 piezas de SupplyHouse", Icons.Outlined.Download, { cargadas = cargarSupplyHouse(context, repo) })
+        }
+        if (puedeEditar) item(key = "archivo") {
+            BotonCapsula("Cargar catálogo desde un archivo", Icons.Outlined.FileOpen, { elegir.launch(arrayOf("application/json", "text/*", "application/octet-stream")) })
         }
         val primero = repo.proveedores.firstOrNull()
         if (puedeEditar && primero != null) {
@@ -249,6 +276,7 @@ private fun FilaSistema(s: Sistema, onClick: (() -> Unit)?) {
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        FotoPieza(s, 60.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(s.nombre, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
@@ -304,6 +332,8 @@ private fun HojaSistema(repo: Repositorio, inicial: Sistema, onCancelar: () -> U
                 aviso?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalColoresEstado.current.alertaTexto) }
             }
             CampoForma("Modelo", s.modelo, { s = s.copy(modelo = it) })
+            CampoForma("Para qué sirve", s.descripcion, { s = s.copy(descripcion = it) }, lineas = 3)
+            CampoForma("Piezas por caja", if (s.caja > 0) "${s.caja}" else "", { t -> s = s.copy(caja = t.filter { it in '0'..'9' }.take(4).toIntOrNull() ?: 0) }, teclado = KeyboardType.Number)
             CampoForma("Costo", s.costo, { s = s.copy(costo = it) }, teclado = KeyboardType.Decimal)
         }
         GrupoForma("Dónde va") {

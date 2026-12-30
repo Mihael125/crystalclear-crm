@@ -257,6 +257,9 @@ data class Sistema(
     val costo: String = "", // precio de compra por unidad, ya con descuento
     val categoria: String = "Sistemas",
     val enlace: String = "", // página del producto en la tienda
+    val descripcion: String = "", // para qué sirve, en palabras sencillas
+    val caja: Int = 0, // piezas por caja; 0 si se vende suelto
+    val foto: String = "", // JPEG chico en base64: viaja con el catálogo a todos los teléfonos
     /** Cómo venía de la nube; null si es nuevo. */
     override val original: CamposNube? = null,
 ) : GuardadoEnNube<Sistema> {
@@ -267,6 +270,7 @@ data class Sistema(
         get() = mapOf(
             "nombre" to nombre, "proveedorId" to proveedorId, "modelo" to modelo, "activo" to activo,
             "codigo" to codigo, "costo" to costo, "categoria" to categoria, "enlace" to enlace,
+            "descripcion" to descripcion, "caja" to caja, "foto" to foto,
         )
 
     override fun con(cambios: CamposNube): Sistema = deNube(id, campos + cambios)
@@ -277,6 +281,7 @@ data class Sistema(
                 id = id, nombre = d.texto("nombre"), proveedorId = d.texto("proveedorId"), modelo = d.texto("modelo"),
                 activo = d["activo"] as? Boolean ?: true, codigo = d.texto("codigo"), costo = d.texto("costo"),
                 categoria = d.texto("categoria").ifEmpty { "Sistemas" }, enlace = d.texto("enlace"),
+                descripcion = d.texto("descripcion"), caja = (d.entero("caja") ?: 0).coerceAtLeast(0), foto = d.texto("foto"),
             )
             return s.copy(original = s.campos)
         }

@@ -42,6 +42,34 @@ class Repositorio {
             ?: Miembro(sesionId ?: "", nube?.nombreDeGoogle ?: "Yo", sesionId ?: "", Rol.EQUIPO)
     val esDueno: Boolean get() = usuarioActual.rol == Rol.DUENO
 
+    // ---------- Armar pedido ----------
+
+    /** Cuántas de cada pieza, por id. Se queda aunque se cambie de pantalla. */
+    val pedido = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    val totalPedido: Double get() = sistemas.sumOf { (it.precio ?: 0.0) * (pedido[it.id] ?: 0) }
+    fun pedir(id: String, cantidad: Int) { if (cantidad > 0) pedido[id] = cantidad.coerceAtMost(9999) else pedido.remove(id) }
+
+    /** Lo que se escogió pasa a compras para inventario. */
+    fun pasarPedidoALista() {
+        val limite = LocalDate.now().plusDays(7)
+        agregarCompras(sistemas.mapNotNull { s -> pedido[s.id]?.let { Compra(nuevoId(), s.id, it, null, limite, EstadoCompra.POR_APROBAR) } })
+        pedido.clear()
+    }
+
+    val faltaSupplyHouse: Boolean
+        get() = esDueno && nube?.llego("sistemas") != false && sistemas.none { it.id == "sh_UC594LF" || (it.codigo == "UC594LF" && it.foto.isNotEmpty()) }
+
+    /** Cuántos productos quedaron cargados; null (con aviso) si el archivo no sirve. */
+    fun importar(texto: String): Int? {
+        if (!esDueno) return null
+        val archivo = Importador.leer(texto)
+        if (archivo == null) { problema = "Ese archivo no es un catálogo de la app."; return null }
+        val r = Importador.combinar(archivo, proveedores.toList(), sistemas.toList())
+        r.proveedor?.let { guardarProveedor(it) }
+        r.sistemas.forEach { guardarSistema(it) }
+        return r.sistemas.size
+    }
+
     fun nuevoId(): String = UUID.randomUUID().toString()
 
     // ---------- Consultas ----------
@@ -254,7 +282,7 @@ class Repositorio {
         sesionId = null
         accesoPerdido = null
         problema = null
-        miembros.clear(); clientes.clear(); llamadas.clear(); compras.clear(); proveedores.clear(); sistemas.clear(); fotos.clear()
+        miembros.clear(); clientes.clear(); llamadas.clear(); compras.clear(); proveedores.clear(); sistemas.clear(); fotos.clear(); pedido.clear()
     }
 
     internal fun <T> reemplazar(lista: SnapshotStateList<T>, nuevos: List<T>) {
