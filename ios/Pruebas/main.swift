@@ -179,4 +179,18 @@ igual(Tienda.carritoAmazon(carrito)?.absoluteString, "https://www.amazon.com/gp/
 igual(Tienda.AMAZON.faltantes(carrito).map(\.sistema.nombre), ["Sin enlace"], "dice cuál no va")
 igual(Tienda.listaSupplyHouse(GrupoProveedor(proveedor: Proveedor(id: "sh", nombre: "S"), lineas: [linea(Sistema(id: "1", nombre: "A", proveedorId: "sh", codigo: " PXE050 "), 4), linea(Sistema(id: "2", nombre: "B", proveedorId: "sh", codigo: "Q-1"), 1), linea(Sistema(id: "3", nombre: "C", proveedorId: "sh"), 1)])), "PXE050, 4\nQ-1, 1", "lista de SupplyHouse")
 
+// MARK: Catálogo desde archivo
+let archivo = try! Data(contentsOf: URL(fileURLWithPath: "CrystalClearCRM/catalogo-supplyhouse.json"))
+let carga = Importador.leer(archivo, proveedores: [], sistemas: [])!
+igual(carga.sistemas.count, 17, "las 17 piezas"); igual(carga.nuevos, 17, "todas nuevas"); igual(carga.proveedor?.tienda, "SUPPLYHOUSE", "con su tienda")
+igual(carga.sistemas.allSatisfy { Data(base64Encoded: $0.foto)?.prefix(2) == Data([0xFF, 0xD8]) && $0.precio ?? 0 > 0 && !$0.descripcion.isEmpty && $0.original == nil }, true, "con foto, precio y descripción")
+igual(carga.sistemas.first { $0.codigo == "UC594LF" }.map { "\($0.costo) \($0.caja) \($0.proveedorId)" }, "$7.03 10 supplyhouse", "precio por caja")
+var yaEstaba = Sistema(id: "x9", datos: ["nombre": "Mi adaptador", "proveedorId": "sh2", "codigo": "UC594LF", "costo": "$5.85", "categoria": "Sistemas"])
+let otra = Importador.leer(archivo, proveedores: [Proveedor(id: "sh2", nombre: "Supply", tienda: "SUPPLYHOUSE")], sistemas: [yaEstaba])!
+igual(otra.proveedor, nil, "no repite el proveedor"); igual(otra.nuevos, 16, "no repite la pieza")
+igual(otra.sistemas.first { $0.id == "x9" }.map { "\($0.nombre) \($0.costo) \($0.categoria)" }, "Mi adaptador $7.03 Sistemas", "conserva el nombre y pone el precio nuevo")
+igual(otra.sistemas.first { $0.id == "x9" }?.cambios.keys.sorted(), ["caja", "costo", "descripcion", "enlace", "foto"], "solo guarda lo que cambió")
+igual(Importador.leer(Data("{}".utf8), proveedores: [], sistemas: []) == nil, true, "otro archivo no se carga")
+yaEstaba = Sistema(id: "v", datos: ["nombre": "De antes"]); igual(yaEstaba.caja, 0, "los productos de antes siguen igual")
+
 print(fallas == 0 ? "TODO BIEN" : "\(fallas) FALLAS"); exit(fallas == 0 ? 0 : 1)

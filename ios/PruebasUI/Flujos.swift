@@ -89,4 +89,15 @@ final class Flujos: XCTestCase {
         boton(app, "Sí, hoy").tap()
         espera(texto(app, "Todos están al día"), "ya no queda nadie pendiente")
     }
+
+    func testArmarPedidoConFotos() {
+        let app = abrir("pedido", "vacio")
+        espera(boton(app, "Cargar las 17 piezas"), "botón de cargar")
+        boton(app, "Cargar las 17 piezas").tap()
+        espera(texto(app, "Adaptador blanco"), "piezas cargadas")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Agregar una de Adaptador")).firstMatch.tap()
+        espera(boton(app, "Agregar a la lista"), "barra del pedido")
+        boton(app, "Agregar a la lista").tap()
+        espera(texto(app, "Agregado a la lista"), "confirmación")
+    }
 }

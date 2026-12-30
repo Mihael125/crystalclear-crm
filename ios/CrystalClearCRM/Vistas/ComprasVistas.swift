@@ -263,6 +263,7 @@ private struct TarjetaCompra: View {
 
 struct ListaView: View {
     @EnvironmentObject var repo: Repositorio
+    @State private var armando = false
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
     @State private var copiado = false
     /// Líneas recién marcadas: se ven tachadas un momento antes de pasar a En camino.
@@ -277,6 +278,7 @@ struct ListaView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Lo aprobado, agrupado por proveedor").font(.subheadline).foregroundStyle(Color.textoSecundario)
+                Button { armando = true } label: { CapsulaAccion(texto: "Armar pedido con fotos", icono: "square.grid.2x2.fill") }.buttonStyle(AlTocar())
                 if grupos.isEmpty { EstadoVacio(icono: "checklist", texto: "No hay nada aprobado por comprar.") }
                 if grupos.count > 1 { TotalGeneral(grupos: grupos) }
                 ForEach(grupos) { g in
@@ -292,6 +294,9 @@ struct ListaView: View {
             .padding(16).padding(.bottom, 16)
         }
         .background(Color.fondoApp.ignoresSafeArea())
+        .sheet(isPresented: $armando) {
+            NavigationStack { ArmarPedidoView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { armando = false } } } }
+        }
         .navigationTitle("Lista de compra")
         .sensoryFeedback(.success, trigger: toques)
         .alert("Lista copiada", isPresented: $copiado) { Button("OK", role: .cancel) {} } message: { Text("Pégala en un mensaje o correo para el proveedor.") }
@@ -442,13 +447,19 @@ private struct LineaPedido: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Cantidad(numero: linea.cantidad)
+            VStack(spacing: 6) {
+                Cantidad(numero: linea.cantidad)
+                FotoPieza(sistema: linea.sistema, lado: 54)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 Text(linea.sistema.nombre).font(.subtitulo).strikethrough(marcada)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(para).font(.subheadline).foregroundStyle(Color.textoSecundario)
                 if !referencia.isEmpty { Text(referencia).font(.footnote).monospacedDigit().foregroundStyle(Color.textoSecundario) }
                 FechaLimite(fecha: linea.fechaLimite).padding(.top, 4)
+                if linea.sistema.enlace.hasPrefix("https://"), let u = URL(string: linea.sistema.enlace) {
+                    Link(destination: u) { Label("Ver en la tienda", systemImage: "arrow.up.right.square").font(.footnote.weight(.semibold)).frame(minHeight: 32) }
+                }
             }
             .opacity(marcada ? 0.5 : 1)
             Spacer(minLength: 0)

@@ -187,12 +187,14 @@ extension Proveedor: GuardadoEnNube {
 extension Sistema: GuardadoEnNube {
     var campos: CamposNube {
         ["nombre": .texto(nombre), "proveedorId": .texto(proveedorId), "modelo": .texto(modelo), "activo": .logico(activo),
-         "codigo": .texto(codigo), "costo": .texto(costo), "categoria": .texto(categoria), "enlace": .texto(enlace)]
+         "codigo": .texto(codigo), "costo": .texto(costo), "categoria": .texto(categoria), "enlace": .texto(enlace),
+         "descripcion": .texto(descripcion), "caja": .entero(caja), "foto": .texto(foto)]
     }
     init(id: String, datos d: [String: Any]) {
         self.init(id: id, nombre: texto(d, "nombre"), proveedorId: texto(d, "proveedorId"), modelo: texto(d, "modelo"),
                   activo: d["activo"] as? Bool ?? true, codigo: texto(d, "codigo"), costo: texto(d, "costo"),
-                  categoria: texto(d, "categoria").isEmpty ? "Sistemas" : texto(d, "categoria"), enlace: texto(d, "enlace"))
+                  categoria: texto(d, "categoria").isEmpty ? "Sistemas" : texto(d, "categoria"), enlace: texto(d, "enlace"),
+                  descripcion: texto(d, "descripcion"), caja: max(0, entero(d, "caja") ?? 0), foto: texto(d, "foto"))
         original = campos
     }
 }
@@ -293,6 +295,12 @@ struct Sistema: Identifiable, Equatable, Hashable {
     var categoria = "Sistemas"
     /// Página del producto en la tienda.
     var enlace = ""
+    /// Para qué sirve, en palabras sencillas.
+    var descripcion = ""
+    /// Piezas por caja; 0 si se vende suelto.
+    var caja = 0
+    /// Foto chica (JPEG en base64): viaja con el catálogo a todos los teléfonos.
+    var foto = ""
     /// Cómo venía de la nube; nil si es nuevo.
     var original: CamposNube?
     /// "$595.54" → 595.54

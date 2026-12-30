@@ -152,7 +152,8 @@ struct DemoView: View {
                 case "rapido": NavigationStack { AgregarRapidoView(textoInicial: "Roberto Salinas 832 555 0187, vive en 12345 Oak Hill Dr Tomball TX 77375, quiere ósmosis") }
                 case "captura": NavigationStack { AgregarRapidoView(capturaInicial: CommandLine.arguments.last.map { URL(fileURLWithPath: $0) }) }
                 case "filtros": NavigationStack { FiltrosView() }
-                case "tienda": NavigationStack { ListaView() }.onAppear { repo.compras.removeAll { !["k5", "k6", "k7"].contains($0.id) } }
+                case "pedido": NavigationStack { ArmarPedidoView() }.onAppear { if CommandLine.arguments.last != "vacio" { _ = repo.cargarSupplyHouse(); repo.pedir("sh_UC594LF", 60); repo.pedir("sh_970-112", 40) } }
+                case "tienda": NavigationStack { ListaView() }.onAppear { _ = repo.cargarSupplyHouse(); repo.compras.removeAll { !["k5", "k6", "k7"].contains($0.id) }; repo.pedir("sh_PXLE075", 25); repo.pasarPedidoALista() }
                 case "intro": IntroView(nombre: "Mihael") {}
                 case "clientes": PrincipalView(alCerrarSesion: {}, pestanaInicial: 1)
                 case "compras": PrincipalView(alCerrarSesion: {}, pestanaInicial: 2)

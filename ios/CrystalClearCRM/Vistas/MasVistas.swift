@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import PhotosUI
 
 // MARK: - Más
@@ -66,6 +67,9 @@ struct MasView: View {
             }
             NavigationLink { SistemasView() } label: {
                 Opcion(icono: "shippingbox.fill", titulo: "Catálogo de sistemas", detalle: sistemas + " · nombres y códigos")
+            }
+            NavigationLink { ArmarPedidoView() } label: {
+                Opcion(icono: "square.grid.2x2.fill", titulo: "Armar pedido", detalle: "Escoge piezas viendo la foto")
             }
             NavigationLink { FiltrosView() } label: {
                 Opcion(icono: "arrow.triangle.2.circlepath", titulo: "Cambio de filtros", detalle: repo.conFiltros().count == 1 ? "1 cliente con recordatorio" : "\(repo.conFiltros().count) clientes con recordatorio")
@@ -373,6 +377,8 @@ private struct EditarProveedorView: View {
 
 struct SistemasView: View {
     @EnvironmentObject var repo: Repositorio
+    @State private var abriendo = false
+    @State private var cargadas: Int?
     @State private var editando: Sistema?
 
     private func suyos(_ p: Proveedor) -> [Sistema] {
@@ -383,10 +389,19 @@ struct SistemasView: View {
     var body: some View {
         List {
             Section {
-                Label("Sacado de las facturas de Waterworld y Safeway. El costo es lo que pagas por unidad, ya con descuento.", systemImage: "info.circle.fill")
+                Label("Sacado de tus facturas. El costo es lo que pagas por unidad, ya con descuento o por caja.", systemImage: "info.circle.fill")
                     .font(.footnote).foregroundStyle(Color.marcaSuaveTexto)
             }
             .listRowBackground(Color.marcaSuave)
+            if repo.esDueno {
+                Section {
+                    if repo.faltaSupplyHouse {
+                        Button { cargadas = repo.cargarSupplyHouse() } label: { Label("Cargar las 17 piezas de SupplyHouse", systemImage: "square.and.arrow.down").fontWeight(.semibold) }
+                    }
+                    Button { abriendo = true } label: { Label("Cargar catálogo desde un archivo", systemImage: "doc.badge.plus").fontWeight(.semibold) }
+                }
+                .foregroundStyle(Color.marcaTexto).listRowBackground(Color.superficie)
+            }
             ForEach(repo.proveedores) { p in
                 let lista: [Sistema] = suyos(p)
                 if !lista.isEmpty {
@@ -402,6 +417,13 @@ struct SistemasView: View {
         }
         .formaTranquila()
         .navigationTitle("Catálogo de sistemas")
+        .fileImporter(isPresented: $abriendo, allowedContentTypes: [.json]) { r in
+            guard case .success(let u) = r else { return }
+            let permiso = u.startAccessingSecurityScopedResource()
+            defer { if permiso { u.stopAccessingSecurityScopedResource() } }
+            if let d = try? Data(contentsOf: u) { cargadas = repo.importar(d) }
+        }
+        .alert("Catálogo cargado", isPresented: Binding(get: { cargadas != nil }, set: { if !$0 { cargadas = nil } })) { Button("Listo") {} } message: { Text("\(cargadas ?? 0) productos con foto y precio.") }
         .toolbar {
             if repo.esDueno, let primero = repo.proveedores.first {
                 Button { editando = Sistema(id: UUID().uuidString, nombre: "", proveedorId: primero.id) } label: { Image(systemName: "plus") }
@@ -420,7 +442,8 @@ private struct FilaSistema: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: sistema.foto.isEmpty ? .firstTextBaseline : .center, spacing: 12) {
+            FotoPieza(sistema: sistema, lado: 60)
             VStack(alignment: .leading, spacing: 3) {
                 Text(sistema.nombre).font(.body.weight(.semibold)).foregroundStyle(Color.primary)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
@@ -478,6 +501,13 @@ private struct EditarSistemaView: View {
                         if let aviso { Label(aviso, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Color.alertaTexto) }
                     }
                     CampoTexto("Modelo", $sistema.modelo)
+                    FilaForma("Para qué sirve") {
+                        TextField("Agregar", text: $sistema.descripcion, axis: .vertical).accessibilityLabel("Para qué sirve")
+                    }
+                    FilaForma("Piezas por caja") {
+                        TextField("Agregar", value: Binding(get: { sistema.caja > 0 ? sistema.caja : nil }, set: { sistema.caja = max(0, $0 ?? 0) }), format: .number)
+                            .keyboardType(.numberPad).accessibilityLabel("Piezas por caja")
+                    }
                     CampoTexto("Costo", $sistema.costo).keyboardType(.decimalPad)
                 } header: { EncabezadoForma("Producto") }
                 Section {

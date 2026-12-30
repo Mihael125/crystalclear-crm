@@ -13,6 +13,8 @@ final class Repositorio: ObservableObject {
     @Published var compras: [Compra] = []
     @Published var proveedores: [Proveedor] = []
     @Published var sistemas: [Sistema] = []
+    /// Armar pedido: cuántas de cada pieza, por id. Se queda aunque se cambie de pantalla.
+    @Published var pedido: [String: Int] = [:]
     @Published var sesionId: String?
     /// Mensaje para mostrar cuando la nube rechaza un cambio.
     @Published var problema: String?
@@ -85,7 +87,7 @@ final class Repositorio: ObservableObject {
         try? Auth.auth().signOut()
         sesionId = nil
         accesoPerdido = nil
-        miembros = []; clientes = []; llamadas = []; compras = []; proveedores = []; sistemas = []
+        miembros = []; clientes = []; llamadas = []; compras = []; proveedores = []; sistemas = []; pedido = [:]
         Avisos.quitarTodos()
     }
 
@@ -296,6 +298,39 @@ final class Repositorio: ObservableObject {
     }
     func guardar(_ p: Proveedor) { escribir("proveedores", p) }
     func guardar(_ s: Sistema) { escribir("sistemas", s) }
+
+    // MARK: Armar pedido
+
+    var piezasPedidas: Int { pedido.values.reduce(0, +) }
+    var totalPedido: Double { sistemas.reduce(0) { $0 + ($1.precio ?? 0) * Double(pedido[$1.id] ?? 0) } }
+    func pedir(_ id: String, _ cantidad: Int) {
+        if cantidad > 0 { pedido[id] = min(cantidad, 9999) } else { pedido[id] = nil }
+    }
+    /// Lo que se escogió pasa a compras para inventario. Devuelve cuántas líneas fueron.
+    @discardableResult func pasarPedidoALista() -> Int {
+        let limite = Fechas.calendario.date(byAdding: .day, value: 7, to: Fechas.inicioDelDia(Date())) ?? Date()
+        let nuevas = sistemas.compactMap { s in pedido[s.id].map { Compra(id: UUID().uuidString, sistemaId: s.id, cantidad: $0, fechaLimite: limite, estado: .POR_APROBAR) } }
+        agregarCompras(nuevas)
+        pedido = [:]
+        return nuevas.count
+    }
+
+    var faltaSupplyHouse: Bool { esDueno && (esDemo || cargadas.contains("sistemas")) && !sistemas.contains { $0.id == "sh_UC594LF" || ($0.codigo == "UC594LF" && !$0.foto.isEmpty) } }
+    func cargarSupplyHouse() -> Int? {
+        guard let u = Bundle.main.url(forResource: "catalogo-supplyhouse", withExtension: "json"), let d = try? Data(contentsOf: u) else { return nil }
+        return importar(d)
+    }
+    /// Cuántos productos quedaron cargados; nil (con aviso) si el archivo no sirve.
+    func importar(_ datos: Data) -> Int? {
+        guard esDueno else { return nil }
+        guard let r = Importador.leer(datos, proveedores: proveedores, sistemas: sistemas) else { avisar("Ese archivo no es un catálogo de la app."); return nil }
+        if let p = r.proveedor { guardar(p); if esDemo { proveedores.append(p) } }
+        for s in r.sistemas {
+            guardar(s)
+            if esDemo { if let i = sistemas.firstIndex(where: { $0.id == s.id }) { sistemas[i] = s } else { sistemas.append(s) } }
+        }
+        return r.sistemas.count
+    }
     func guardar(_ m: Miembro) {
         guard !esDemo else { return }
         let actual = miembros.first { $0.id == m.id }
