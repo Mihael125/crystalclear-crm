@@ -1,5 +1,16 @@
 import Foundation
 
+/// Las piezas de las facturas de cada tienda, que vienen dentro de la app.
+enum CatalogoIncluido: String, CaseIterable, Identifiable {
+    case supplyhouse, homedepot
+    var id: String { rawValue }
+    var archivo: String { "catalogo-" + rawValue }
+    var tienda: String { self == .supplyhouse ? "SupplyHouse" : "Home Depot" }
+    var cuantas: Int { self == .supplyhouse ? 17 : 91 }
+    /// Si esta pieza ya está, el catálogo ya se cargó.
+    var muestra: (id: String, codigo: String) { self == .supplyhouse ? ("sh_UC594LF", "UC594LF") : ("hd_301541234", "301541234") }
+}
+
 /// Carga un catálogo desde un archivo (.json): el proveedor y sus productos con foto, sin tener que escribirlos.
 enum Importador {
     struct Resultado {

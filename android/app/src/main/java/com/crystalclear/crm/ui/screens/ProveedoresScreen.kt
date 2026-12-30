@@ -219,8 +219,8 @@ fun SistemasScreen(repo: Repositorio, padding: PaddingValues) {
                 }
             }
         }
-        if (puedeEditar && repo.faltaSupplyHouse) item(key = "supplyhouse") {
-            BotonCapsula("Cargar las 17 piezas de SupplyHouse", Icons.Outlined.Download, { cargadas = cargarSupplyHouse(context, repo) })
+        if (puedeEditar) items(repo.catalogosPorCargar, key = { "cargar" + it.name }) { c ->
+            BotonCapsula("Cargar las ${c.cuantas} piezas de ${c.tienda}", Icons.Outlined.Download, { cargadas = cargarCatalogo(context, repo, c) })
         }
         if (puedeEditar) item(key = "archivo") {
             BotonCapsula("Cargar catálogo desde un archivo", Icons.Outlined.FileOpen, { elegir.launch(arrayOf("application/json", "text/*", "application/octet-stream")) })

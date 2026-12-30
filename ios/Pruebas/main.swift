@@ -179,7 +179,14 @@ igual(Tienda.carritoAmazon(carrito)?.absoluteString, "https://www.amazon.com/gp/
 igual(Tienda.AMAZON.faltantes(carrito).map(\.sistema.nombre), ["Sin enlace"], "dice cuál no va")
 igual(Tienda.listaSupplyHouse(GrupoProveedor(proveedor: Proveedor(id: "sh", nombre: "S"), lineas: [linea(Sistema(id: "1", nombre: "A", proveedorId: "sh", codigo: " PXE050 "), 4), linea(Sistema(id: "2", nombre: "B", proveedorId: "sh", codigo: "Q-1"), 1), linea(Sistema(id: "3", nombre: "C", proveedorId: "sh"), 1)])), "PXE050, 4\nQ-1, 1", "lista de SupplyHouse")
 
+for (e, n) in [("https://www.homedepot.com/p/Apollo-1-in-x-10-ft-White-PEX-B-Pipe-APPW101/301541234", "301541234"), ("https://www.homedepot.com/p/301541234?x=1", "301541234")] { igual(Tienda.numeroHomeDepot(e), n, "enlace de Home Depot") }
+igual(Tienda.numeroHomeDepot("https://www.homedepot.com/cart"), nil, "el carrito no es un producto")
+
 // MARK: Catálogo desde archivo
+let hd = Importador.leer(try! Data(contentsOf: URL(fileURLWithPath: "CrystalClearCRM/catalogo-homedepot.json")), proveedores: [], sistemas: [])!
+igual(hd.sistemas.count, CatalogoIncluido.homedepot.cuantas, "las de Home Depot"); igual(hd.proveedor?.tienda, "HOMEDEPOT", "con su tienda")
+igual(hd.sistemas.allSatisfy { Tienda.numeroHomeDepot($0.enlace) == $0.codigo && $0.precio ?? 0 > 0 && !$0.descripcion.isEmpty }, true, "con enlace, precio y descripción")
+igual(CatalogoIncluido.allCases.allSatisfy { c in (hd.sistemas + Importador.leer(try! Data(contentsOf: URL(fileURLWithPath: "CrystalClearCRM/catalogo-supplyhouse.json")), proveedores: [], sistemas: [])!.sistemas).contains { $0.id == c.muestra.id && $0.codigo == c.muestra.codigo && !$0.foto.isEmpty } }, true, "la muestra existe")
 let archivo = try! Data(contentsOf: URL(fileURLWithPath: "CrystalClearCRM/catalogo-supplyhouse.json"))
 let carga = Importador.leer(archivo, proveedores: [], sistemas: [])!
 igual(carga.sistemas.count, 17, "las 17 piezas"); igual(carga.nuevos, 17, "todas nuevas"); igual(carga.proveedor?.tienda, "SUPPLYHOUSE", "con su tienda")

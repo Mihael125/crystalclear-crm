@@ -2,6 +2,12 @@ package com.crystalclear.crm.data
 
 import org.json.JSONObject
 
+/** Las piezas de las facturas de cada tienda, que vienen dentro de la app. La muestra dice si ya se cargó. */
+enum class CatalogoIncluido(val archivo: String, val tienda: String, val cuantas: Int, val muestraId: String, val muestraCodigo: String) {
+    SUPPLYHOUSE("catalogo-supplyhouse.json", "SupplyHouse", 17, "sh_UC594LF", "UC594LF"),
+    HOMEDEPOT("catalogo-homedepot.json", "Home Depot", 91, "hd_301541234", "301541234"),
+}
+
 /** Carga un catálogo desde un archivo (.json): el proveedor y sus productos con foto, sin tener que escribirlos. */
 object Importador {
     class Archivo(val proveedor: Proveedor, val productos: List<Sistema>)

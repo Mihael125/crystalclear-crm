@@ -395,8 +395,8 @@ struct SistemasView: View {
             .listRowBackground(Color.marcaSuave)
             if repo.esDueno {
                 Section {
-                    if repo.faltaSupplyHouse {
-                        Button { cargadas = repo.cargarSupplyHouse() } label: { Label("Cargar las 17 piezas de SupplyHouse", systemImage: "square.and.arrow.down").fontWeight(.semibold) }
+                    ForEach(repo.catalogosPorCargar) { c in
+                        Button { cargadas = repo.cargar(c) } label: { Label("Cargar las \(c.cuantas) piezas de \(c.tienda)", systemImage: "square.and.arrow.down").fontWeight(.semibold) }
                     }
                     Button { abriendo = true } label: { Label("Cargar catálogo desde un archivo", systemImage: "doc.badge.plus").fontWeight(.semibold) }
                 }

@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.crystalclear.crm.data.CatalogoIncluido
 import com.crystalclear.crm.data.Organizador
 import com.crystalclear.crm.data.Repositorio
 import com.crystalclear.crm.data.Sistema
@@ -111,8 +112,8 @@ internal fun FotoPieza(s: Sistema, lado: Dp) {
 internal fun abrirProducto(context: Context, enlace: String) =
     abrirOtraApp(context, "No hay un navegador para abrir la tienda.", Intent(Intent.ACTION_VIEW, Uri.parse(enlace)))
 
-internal fun cargarSupplyHouse(context: Context, repo: Repositorio): Int? =
-    repo.importar(context.assets.open("catalogo-supplyhouse.json").bufferedReader().use { it.readText() })
+internal fun cargarCatalogo(context: Context, repo: Repositorio, c: CatalogoIncluido): Int? =
+    repo.importar(context.assets.open(c.archivo).bufferedReader().use { it.readText() })
 
 // ---------- Armar pedido: el catálogo con fotos y cantidades ----------
 
@@ -140,13 +141,13 @@ fun ArmarPedidoScreen(repo: Repositorio, padding: PaddingValues, onLista: () -> 
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (repo.faltaSupplyHouse) item(key = "cargar") {
+            items(repo.catalogosPorCargar, key = { "cargar" + it.name }) { c ->
                 Tarjeta {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Tus piezas de SupplyHouse", style = MaterialTheme.typography.titleMedium)
-                        Text("Las 17 de tus facturas, con foto, código y precio.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        BotonPrincipal("Cargar las 17 piezas", {
-                            if (cargarSupplyHouse(context, repo) != null) vibrar.performHapticFeedback(HapticFeedbackType.Confirm)
+                        Text("Tus piezas de ${c.tienda}", style = MaterialTheme.typography.titleMedium)
+                        Text("Las ${c.cuantas} de tus compras, con foto, código y precio.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        BotonPrincipal("Cargar las ${c.cuantas} piezas", {
+                            if (cargarCatalogo(context, repo, c) != null) vibrar.performHapticFeedback(HapticFeedbackType.Confirm)
                         }, Modifier.fillMaxWidth(), icono = Icons.Outlined.Download)
                     }
                 }

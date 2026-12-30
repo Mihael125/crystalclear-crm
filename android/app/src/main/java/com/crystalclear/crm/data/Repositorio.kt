@@ -56,8 +56,10 @@ class Repositorio {
         pedido.clear()
     }
 
-    val faltaSupplyHouse: Boolean
-        get() = esDueno && nube?.llego("sistemas") != false && sistemas.none { it.id == "sh_UC594LF" || (it.codigo == "UC594LF" && it.foto.isNotEmpty()) }
+    /** Los catálogos que vienen con la app y todavía no se han cargado. */
+    val catalogosPorCargar: List<CatalogoIncluido>
+        get() = if (!esDueno || nube?.llego("sistemas") == false) emptyList()
+        else CatalogoIncluido.entries.filter { c -> sistemas.none { it.id == c.muestraId || (it.codigo == c.muestraCodigo && it.foto.isNotEmpty()) } }
 
     /** Cuántos productos quedaron cargados; null (con aviso) si el archivo no sirve. */
     fun importar(texto: String): Int? {

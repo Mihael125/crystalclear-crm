@@ -2,11 +2,21 @@ import Foundation
 
 /// Tiendas en línea donde la app puede dejar listo el carrito. Nunca paga: eso lo hace la persona en la tienda.
 enum Tienda: String, CaseIterable, Identifiable {
-    case AMAZON, SUPPLYHOUSE
+    case AMAZON, SUPPLYHOUSE, HOMEDEPOT
     var id: String { rawValue }
-    var nombre: String { self == .AMAZON ? "Amazon" : "SupplyHouse" }
+    var nombre: String { switch self { case .AMAZON: "Amazon"; case .SUPPLYHOUSE: "SupplyHouse"; case .HOMEDEPOT: "Home Depot" } }
+    /// Lo que hay que ponerle al producto para que la tienda lo reconozca.
+    var queFalta: String { self == .SUPPLYHOUSE ? "el código" : "el enlace" }
 
     static let paginaSupplyHouse = "https://www.supplyhouse.com/sh/control/quickOrder"
+    static let carritoHomeDepot = "https://www.homedepot.com/cart"
+
+    /// El Internet # de Home Depot: los 9 números al final del enlace del producto.
+    static func numeroHomeDepot(_ enlace: String) -> String? {
+        let ns = enlace as NSString
+        let re = try! NSRegularExpression(pattern: #"homedepot\.com/p/(?:[^/?#]+/)?(\d{9})(?!\d)"#, options: [.caseInsensitive])
+        return re.firstMatch(in: enlace, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)) }
+    }
 
     /// El código de Amazon (ASIN) sale del enlace del producto o del código del catálogo.
     static func asin(_ s: Sistema) -> String? { asin(enlace: s.enlace) ?? asin(codigo: s.codigo) }
@@ -24,7 +34,13 @@ enum Tienda: String, CaseIterable, Identifiable {
 
     /// Líneas que la tienda va a poder reconocer.
     func reconocidas(_ g: GrupoProveedor) -> [LineaLista] {
-        g.lineas.filter { self == .AMAZON ? Tienda.asin($0.sistema) != nil : !$0.sistema.codigo.trimmingCharacters(in: .whitespaces).isEmpty }
+        g.lineas.filter { l in
+            switch self {
+            case .AMAZON: Tienda.asin(l.sistema) != nil
+            case .SUPPLYHOUSE: !l.sistema.codigo.trimmingCharacters(in: .whitespaces).isEmpty
+            case .HOMEDEPOT: Tienda.numeroHomeDepot(l.sistema.enlace) != nil
+            }
+        }
     }
     func faltantes(_ g: GrupoProveedor) -> [LineaLista] {
         let si = Set(reconocidas(g).map(\.id))

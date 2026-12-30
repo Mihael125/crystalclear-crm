@@ -137,6 +137,14 @@ struct RaizView: View {
 
 #if DEBUG
 /// Abre una pantalla con datos inventados: "-demo hoy", "-demo cliente"…
+private struct TiendaPruebaView: View {
+    let tienda: Tienda
+    @EnvironmentObject var repo: Repositorio
+    var body: some View {
+        Color.fondoApp.onAppear { if repo.sistema("hd_301541234") == nil { _ = repo.cargar(.homedepot); _ = repo.cargar(.supplyhouse); repo.pedir("sh_UC594LF", 2); repo.pedir("hd_301541234", 10); repo.pedir("hd_100344359", 2); repo.pasarPedidoALista() } }
+        if let g = repo.listaDeCompra().first(where: { $0.proveedor.tienda == tienda.rawValue }) { TiendaView(tienda: tienda, grupo: g, paginaDePrueba: tienda == .HOMEDEPOT ? tiendaDePrueba : nil) }
+    }
+}
 struct DemoView: View {
     let pantalla: String
     @EnvironmentObject var repo: Repositorio
@@ -152,8 +160,10 @@ struct DemoView: View {
                 case "rapido": NavigationStack { AgregarRapidoView(textoInicial: "Roberto Salinas 832 555 0187, vive en 12345 Oak Hill Dr Tomball TX 77375, quiere ósmosis") }
                 case "captura": NavigationStack { AgregarRapidoView(capturaInicial: CommandLine.arguments.last.map { URL(fileURLWithPath: $0) }) }
                 case "filtros": NavigationStack { FiltrosView() }
-                case "pedido": NavigationStack { ArmarPedidoView() }.onAppear { if CommandLine.arguments.last != "vacio" { _ = repo.cargarSupplyHouse(); repo.pedir("sh_UC594LF", 60); repo.pedir("sh_970-112", 40) } }
-                case "tienda": NavigationStack { ListaView() }.onAppear { _ = repo.cargarSupplyHouse(); repo.compras.removeAll { !["k5", "k6", "k7"].contains($0.id) }; repo.pedir("sh_PXLE075", 25); repo.pasarPedidoALista() }
+                case "pedido": NavigationStack { ArmarPedidoView() }.onAppear { if CommandLine.arguments.last != "vacio" { _ = repo.cargar(.supplyhouse); _ = repo.cargar(.homedepot); repo.pedir("sh_UC594LF", 60); repo.pedir("sh_970-112", 40) } }
+                case "tienda": NavigationStack { ListaView() }.onAppear { _ = repo.cargar(.supplyhouse); _ = repo.cargar(.homedepot); repo.compras.removeAll { !["k5", "k6", "k7"].contains($0.id) }; repo.pedir("sh_PXLE075", 25); repo.pedir("hd_301541234", 10); repo.pedir("hd_100344359", 2); repo.pasarPedidoALista() }
+                case "tiendahd": TiendaPruebaView(tienda: .HOMEDEPOT)
+                case "tiendash": TiendaPruebaView(tienda: .SUPPLYHOUSE)
                 case "intro": IntroView(nombre: "Mihael") {}
                 case "clientes": PrincipalView(alCerrarSesion: {}, pestanaInicial: 1)
                 case "compras": PrincipalView(alCerrarSesion: {}, pestanaInicial: 2)

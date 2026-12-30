@@ -40,9 +40,10 @@ jobs:
           xcrun simctl install $ID "$APP"
           foto() { xcrun simctl io $ID screenshot /tmp/$1.png >/dev/null 2>&1; sips -Z 1000 -s format jpeg -s formatOptions 55 /tmp/$1.png --out /tmp/$1.jpg >/dev/null; echo "FOTO:$1:$(base64 -i /tmp/$1.jpg | tr -d '\n')"; }
           viva() { xcrun simctl spawn $ID launchctl list | grep -q com.crystalclear.crm && echo "VIVA:$1" || { echo "SE_CERRO:$1"; echo "SE_CERRO=1" >> $GITHUB_ENV; }; }
-          abrir() { xcrun simctl launch $ID com.crystalclear.crm -demo $1 "$PWD/Pruebas/capturas/formulario.png" >/dev/null; sleep ${3:-4}; viva $2; foto $2; xcrun simctl terminate $ID com.crystalclear.crm || true; }
+          abrir() { xcrun simctl launch $ID com.crystalclear.crm -demo $1 "$PWD/Pruebas/capturas/formulario.png" >/dev/null; sleep ${4:-4}; viva $2; foto $2; xcrun simctl terminate $ID com.crystalclear.crm || true; }
           xcrun simctl launch $ID com.crystalclear.crm; sleep 12; viva login; foto login; xcrun simctl terminate $ID com.crystalclear.crm
-          for p in pedido tienda lista mas; do abrir $p $p; done
+          for p in pedido tienda tiendahd; do abrir $p $p "" 7; done
+          abrir tiendash tiendash "" 30
           xcrun simctl ui $ID appearance dark
           for p in pedido; do abrir $p ${p}_oscuro; done
           xcrun simctl ui $ID appearance light

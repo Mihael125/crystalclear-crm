@@ -8,16 +8,32 @@ import java.time.temporal.ChronoUnit
 /** Tiendas en línea donde la app puede dejar listo el carrito. Nunca paga: eso lo hace la persona en la tienda. */
 enum class Tienda(val nombre: String) {
     AMAZON("Amazon"),
-    SUPPLYHOUSE("SupplyHouse");
+    SUPPLYHOUSE("SupplyHouse"),
+    HOMEDEPOT("Home Depot");
+
+    /** Lo que hay que ponerle al producto para que la tienda lo reconozca. */
+    val queFalta: String get() = if (this == SUPPLYHOUSE) "el código" else "el enlace"
 
     /** Líneas que la tienda va a poder reconocer. */
     fun reconocidas(g: GrupoProveedor): List<LineaLista> =
-        g.lineas.filter { if (this == AMAZON) asin(it.sistema) != null else it.sistema.codigo.isNotBlank() }
+        g.lineas.filter {
+            when (this) {
+                AMAZON -> asin(it.sistema) != null
+                SUPPLYHOUSE -> it.sistema.codigo.isNotBlank()
+                HOMEDEPOT -> numeroHomeDepot(it.sistema.enlace) != null
+            }
+        }
 
     fun faltantes(g: GrupoProveedor): List<LineaLista> = g.lineas - reconocidas(g).toSet()
 
     companion object {
         const val PAGINA_SUPPLYHOUSE = "https://www.supplyhouse.com/sh/control/quickOrder"
+        const val CARRITO_HOMEDEPOT = "https://www.homedepot.com/cart"
+        private val NUMERO_HD = Regex("""homedepot\.com/p/(?:[^/?#]+/)?(\d{9})(?!\d)""", RegexOption.IGNORE_CASE)
+
+        /** El Internet # de Home Depot: los 9 números al final del enlace del producto. */
+        fun numeroHomeDepot(enlace: String): String? = NUMERO_HD.find(enlace)?.groupValues?.get(1)
+
         private val EN_ENLACE = Regex("""/(?:dp|gp/product|gp/aw/d|product|exec/obidos/asin)/(?:[^/?#]+/)?([A-Z0-9]{10})(?![A-Z0-9])""", RegexOption.IGNORE_CASE)
         private val EN_CODIGO = Regex("B0[A-Z0-9]{8}")
         private val CORTO = Regex("""https?://(?:www\.)?(?:a\.co|amzn\.to|amzn\.com)/.*""", RegexOption.IGNORE_CASE)

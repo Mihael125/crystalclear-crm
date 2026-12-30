@@ -52,7 +52,7 @@ struct ArmarPedidoView: View {
         let lista = visibles
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                if repo.faltaSupplyHouse { cargar }
+                ForEach(repo.catalogosPorCargar) { cargar($0) }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         Chip(texto: "Todos", seleccionado: proveedor == nil) { proveedor = nil }
@@ -81,12 +81,12 @@ struct ArmarPedidoView: View {
         }
     }
 
-    private var cargar: some View {
+    private func cargar(_ c: CatalogoIncluido) -> some View {
         Tarjeta {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Tus piezas de SupplyHouse").font(.subtitulo)
-                Text("Las 17 de tus facturas, con foto, código y precio.").font(.subheadline).foregroundStyle(Color.textoSecundario)
-                Button { if repo.cargarSupplyHouse() != nil { hechos += 1 } } label: { Label("Cargar las 17 piezas", systemImage: "square.and.arrow.down") }
+                Text("Tus piezas de \(c.tienda)").font(.subtitulo)
+                Text("Las \(c.cuantas) de tus compras, con foto, código y precio.").font(.subheadline).foregroundStyle(Color.textoSecundario)
+                Button { if repo.cargar(c) != nil { hechos += 1 } } label: { Label("Cargar las \(c.cuantas) piezas", systemImage: "square.and.arrow.down") }
                     .buttonStyle(BotonPrincipal())
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)

@@ -62,4 +62,20 @@ class TiendasTest {
         val s = GrupoProveedor(Proveedor("sh", "S"), listOf(linea(Sistema("1", "A", "sh", codigo = " PXE050 "), 4), linea(Sistema("2", "B", "sh", codigo = "Q-1"), 1), linea(Sistema("3", "C", "sh"), 1)))
         assertEquals("PXE050, 4\nQ-1, 1", Tienda.listaSupplyHouse(s)); assertNull(Tienda.de(s.proveedor))
     }
+
+    @Test fun homeDepot() {
+        assertEquals("301541234", Tienda.numeroHomeDepot("https://www.homedepot.com/p/Apollo-1-in-x-10-ft-White-PEX-B-Pipe-APPW101/301541234"))
+        assertEquals("301541234", Tienda.numeroHomeDepot("https://www.homedepot.com/p/301541234?x=1"))
+        assertEquals(null, Tienda.numeroHomeDepot("https://www.homedepot.com/cart"))
+    }
+
+    @Test fun catalogosIncluidos() {
+        for (c in CatalogoIncluido.entries) {
+            val a = Importador.leer(java.io.File("src/main/assets/" + c.archivo).readText())!!
+            assertEquals(c.cuantas, a.productos.size); assertEquals(c.name, a.proveedor.tienda)
+            val m = a.productos.first { it.id == c.muestraId }
+            assertEquals(c.muestraCodigo, m.codigo); assertEquals(true, m.foto.isNotEmpty())
+            if (c == CatalogoIncluido.HOMEDEPOT) for (p in a.productos) assertEquals(p.codigo, Tienda.numeroHomeDepot(p.enlace))
+        }
+    }
 }

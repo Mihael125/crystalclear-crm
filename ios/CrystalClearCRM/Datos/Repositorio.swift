@@ -315,9 +315,13 @@ final class Repositorio: ObservableObject {
         return nuevas.count
     }
 
-    var faltaSupplyHouse: Bool { esDueno && (esDemo || cargadas.contains("sistemas")) && !sistemas.contains { $0.id == "sh_UC594LF" || ($0.codigo == "UC594LF" && !$0.foto.isEmpty) } }
-    func cargarSupplyHouse() -> Int? {
-        guard let u = Bundle.main.url(forResource: "catalogo-supplyhouse", withExtension: "json"), let d = try? Data(contentsOf: u) else { return nil }
+    /// Los catálogos que vienen con la app y todavía no se han cargado.
+    var catalogosPorCargar: [CatalogoIncluido] {
+        guard esDueno, esDemo || cargadas.contains("sistemas") else { return [] }
+        return CatalogoIncluido.allCases.filter { c in !sistemas.contains { $0.id == c.muestra.id || ($0.codigo == c.muestra.codigo && !$0.foto.isEmpty) } }
+    }
+    func cargar(_ c: CatalogoIncluido) -> Int? {
+        guard let u = Bundle.main.url(forResource: c.archivo, withExtension: "json"), let d = try? Data(contentsOf: u) else { return nil }
         return importar(d)
     }
     /// Cuántos productos quedaron cargados; nil (con aviso) si el archivo no sirve.

@@ -123,4 +123,23 @@ class FlujosTest {
         pantalla.waitUntil(8000) { repo.compras.any { it.sistemaId.startsWith("sh_") && it.cantidad >= 10 && it.estado == EstadoCompra.APROBADA } }
         esperar("Lista de compra")
     }
+
+    @Test fun llenarCarritoHomeDepot() {
+        com.crystalclear.crm.ui.screens.paginaDePrueba = """<meta name=viewport content="width=device-width"><body><a href="/cart">Cart <span></span></a><h2>Pieza</h2>
+            <div><div><input type="text" value="1"></div><button id=b onclick="setTimeout(()=>{d.hidden=false;d.textContent='Added to Cart'},300)">Add to Cart</button></div><div role=dialog id=d hidden></div>
+            <script>setTimeout(()=>b.click(),4000)</script>"""
+        try {
+            repo.cargarDemo()
+            val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+            repo.importar(ctx.assets.open("catalogo-homedepot.json").bufferedReader().use { it.readText() })
+            repo.pedir("hd_301541234", 10); repo.pedir("hd_100344359", 2); repo.pasarPedidoALista()
+            pantalla.setContent { CrystalClearTema { App(repo, inicial = Pantalla.Lista) {} } }
+            esperar("Llenar carrito en Home Depot"); pantalla.onAllNodes(hasText("Llenar carrito en Home Depot") and hasClickAction()).onFirst().performScrollTo().performClick()
+            pantalla.waitUntilAtLeastOneExists(hasText("La cantidad ya está puesta", substring = true), 20000)
+            pantalla.waitUntilAtLeastOneExists(hasText("2 de 2", substring = true), 20000)
+            pantalla.waitUntilAtLeastOneExists(hasText("Carrito listo", substring = true), 25000)
+            tocar("Ya pagué"); esperar("Sí, marcar"); tocar("Sí, marcar")
+            pantalla.waitUntil(8000) { repo.compras.count { it.sistemaId.startsWith("hd_") && it.estado == EstadoCompra.COMPRADA } == 2 }
+        } finally { com.crystalclear.crm.ui.screens.paginaDePrueba = null }
+    }
 }

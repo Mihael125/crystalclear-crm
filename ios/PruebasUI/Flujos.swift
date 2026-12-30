@@ -100,4 +100,18 @@ final class Flujos: XCTestCase {
         boton(app, "Agregar a la lista").tap()
         espera(texto(app, "Agregado a la lista"), "confirmación")
     }
+
+    func testLlenarCarritoHomeDepot() {
+        let app = abrir("tiendahd")
+        espera(texto(app, "La cantidad ya está puesta"), "cantidad puesta", 20)
+        espera(texto(app, "1 de 2"), "primera pieza")
+        app.webViews.buttons["Add to Cart"].firstMatch.tap()
+        espera(texto(app, "2 de 2"), "pasa sola a la segunda", 12)
+        espera(texto(app, "La cantidad ya está puesta"), "segunda cantidad", 20)
+        app.webViews.buttons["Add to Cart"].firstMatch.tap()
+        espera(texto(app, "Carrito listo"), "carrito listo", 12)
+        app.buttons["Ya pagué"].tap()
+        espera(boton(app, "Sí, marcar 2 productos"), "confirmación"); boton(app, "Sí, marcar 2 productos").tap()
+        XCTAssertTrue(texto(app, "Carrito listo").waitForNonExistence(timeout: 8), "Se cierra y queda comprado")
+    }
 }
