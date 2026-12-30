@@ -185,7 +185,7 @@ igual(Tienda.numeroHomeDepot("https://www.homedepot.com/cart"), nil, "el carrito
 // MARK: Catálogo desde archivo
 let hd = Importador.leer(try! Data(contentsOf: URL(fileURLWithPath: "CrystalClearCRM/catalogo-homedepot.json")), proveedores: [], sistemas: [])!
 igual(hd.sistemas.count, CatalogoIncluido.homedepot.cuantas, "las de Home Depot"); igual(hd.proveedor?.tienda, "HOMEDEPOT", "con su tienda")
-igual(hd.sistemas.allSatisfy { Tienda.numeroHomeDepot($0.enlace) == $0.codigo && $0.precio ?? 0 > 0 && !$0.descripcion.isEmpty }, true, "con enlace, precio y descripción")
+igual(hd.sistemas.allSatisfy { Tienda.numeroHomeDepot($0.enlace) == $0.codigo && $0.precio ?? 0 > 0 && !$0.descripcion.isEmpty && !$0.foto.isEmpty }, true, "con enlace, precio, descripción e imagen")
 igual(CatalogoIncluido.allCases.allSatisfy { c in (hd.sistemas + Importador.leer(try! Data(contentsOf: URL(fileURLWithPath: "CrystalClearCRM/catalogo-supplyhouse.json")), proveedores: [], sistemas: [])!.sistemas).contains { $0.id == c.muestra.id && $0.codigo == c.muestra.codigo && !$0.foto.isEmpty } }, true, "la muestra existe")
 let archivo = try! Data(contentsOf: URL(fileURLWithPath: "CrystalClearCRM/catalogo-supplyhouse.json"))
 let carga = Importador.leer(archivo, proveedores: [], sistemas: [])!
