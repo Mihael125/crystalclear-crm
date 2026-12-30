@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import com.crystalclear.crm.data.EstadoCliente
 import com.crystalclear.crm.data.EstadoCompra
@@ -134,7 +135,8 @@ class FlujosTest {
             repo.importar(ctx.assets.open("catalogo-homedepot.json").bufferedReader().use { it.readText() })
             repo.pedir("hd_301541234", 10); repo.pedir("hd_100344359", 2); repo.pasarPedidoALista()
             pantalla.setContent { CrystalClearTema { App(repo, inicial = Pantalla.Lista) {} } }
-            esperar("Llenar carrito en Home Depot"); pantalla.onAllNodes(hasText("Llenar carrito en Home Depot") and hasClickAction()).onFirst().performScrollTo().performClick()
+            pantalla.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Llenar carrito en Home Depot"))
+            pantalla.waitForIdle(); tocar("Llenar carrito en Home Depot")
             pantalla.waitUntilAtLeastOneExists(hasText("La cantidad ya está puesta", substring = true), 20000)
             pantalla.waitUntilAtLeastOneExists(hasText("2 de 2", substring = true), 20000)
             pantalla.waitUntilAtLeastOneExists(hasText("Carrito listo", substring = true), 25000)

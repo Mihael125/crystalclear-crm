@@ -62,7 +62,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import kotlin.coroutines.resume
 
-private enum class Paso { CARGANDO, ENVIANDO, TOCA, AGREGANDO, AGREGADA, RECHAZADA, BLOQUEADA, FUERA, TARDA, LISTO }
+private enum class Paso { CARGANDO, ENVIANDO, TOCA, AGREGANDO, AGREGADA, RECHAZADA, VERIFICAR, BLOQUEADA, FUERA, TARDA, LISTO }
 
 /** Solo para las pruebas: una página que imita a la tienda, sin internet. */
 internal var paginaDePrueba: String? = null
@@ -101,7 +101,7 @@ fun TiendaScreen(repo: Repositorio, proveedorId: String, padding: PaddingValues,
         if (porPieza && linea == null) { paso = Paso.LISTO; return@LaunchedEffect }
         val llamada = if (linea != null) "cc.homedepot('${Tienda.numeroHomeDepot(linea.sistema.enlace)}', ${linea.cantidad})"
         else "cc.supplyhouse(${JSONObject.quote(Tienda.listaSupplyHouse(grupo))})"
-        val inicio = System.currentTimeMillis()
+        var inicio = System.currentTimeMillis()
         while (true) {
             delay(500)
             val segundos = (System.currentTimeMillis() - inicio) / 1000
@@ -115,6 +115,7 @@ fun TiendaScreen(repo: Repositorio, proveedorId: String, padding: PaddingValues,
                 "toca" -> if (paso != Paso.RECHAZADA) paso = Paso.TOCA
                 "agregando" -> paso = Paso.AGREGANDO
                 "rechazada" -> paso = Paso.RECHAZADA
+                "verificar" -> { paso = Paso.VERIFICAR; inicio = System.currentTimeMillis() }
                 "bloqueada" -> paso = Paso.BLOQUEADA
                 "otra" -> paso = if (segundos > 6) Paso.FUERA else Paso.CARGANDO
                 "listo" -> { paso = Paso.LISTO; vibrar.performHapticFeedback(HapticFeedbackType.Confirm); return@LaunchedEffect }
@@ -189,9 +190,10 @@ private fun mensaje(p: Paso, t: Tienda, conPieza: Boolean, malos: List<String>, 
     Paso.AGREGADA -> "Agregada."
     Paso.RECHAZADA -> if (conPieza) "${t.nombre} no la aceptó. Toca otra vez “Add to Cart” o sáltala."
         else "${t.nombre} no reconoció estos códigos: ${malos.joinToString(", ")}. Corrígelos en Más → Catálogo."
+    Paso.VERIFICAR -> "${t.nombre} quiere comprobar que eres una persona. Haz lo que pide la página y yo sigo solo."
     Paso.BLOQUEADA -> "${t.nombre} no dejó abrir la página. Espera unos minutos o ábrela en el navegador."
     Paso.FUERA -> "Estás en otra página de la tienda. Si estabas entrando a tu cuenta, termina y vuelve a la pieza."
-    Paso.TARDA -> "No encontré el botón de agregar. Agrégala tú en la página o sáltala."
+    Paso.TARDA -> if (!conPieza) "La página no contestó. Mira si te pide algo o intenta otra vez." else "No encontré el botón de agregar. Agrégala tú en la página o sáltala."
     Paso.LISTO -> when {
         enCarrito.isEmpty() -> "No se agregó nada al carrito."
         pendientes.isEmpty() -> "Carrito listo. Revísalo y paga aquí mismo."

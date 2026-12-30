@@ -141,8 +141,10 @@ private struct TiendaPruebaView: View {
     let tienda: Tienda
     @EnvironmentObject var repo: Repositorio
     var body: some View {
+        ZStack {
         Color.fondoApp.onAppear { if repo.sistema("hd_301541234") == nil { _ = repo.cargar(.homedepot); _ = repo.cargar(.supplyhouse); repo.pedir("sh_UC594LF", 2); repo.pedir("hd_301541234", 10); repo.pedir("hd_100344359", 2); repo.pasarPedidoALista() } }
         if let g = repo.listaDeCompra().first(where: { $0.proveedor.tienda == tienda.rawValue }) { TiendaView(tienda: tienda, grupo: g, paginaDePrueba: tienda == .HOMEDEPOT ? tiendaDePrueba : nil) }
+        }
     }
 }
 struct DemoView: View {

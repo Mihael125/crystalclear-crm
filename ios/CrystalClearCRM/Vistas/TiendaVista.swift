@@ -3,7 +3,7 @@ import WebKit
 
 /// La tienda dentro de la app: llena el carrito y ahí mismo la persona revisa y paga. La app nunca toca pagar.
 @MainActor final class TiendaWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
-    enum Estado: Equatable { case cargando, enviando, toca, agregando, agregada, rechazada, bloqueada, fuera, tarda, listo }
+    enum Estado: Equatable { case cargando, enviando, toca, agregando, agregada, rechazada, verificar, bloqueada, fuera, tarda, listo }
 
     let web = WKWebView()
     let tienda: Tienda
@@ -78,6 +78,7 @@ import WebKit
         case "toca": if estado != .rechazada { estado = .toca }
         case "agregando": estado = .agregando
         case "rechazada": estado = .rechazada
+        case "verificar": estado = .verificar; desde = Date()
         case "bloqueada": estado = .bloqueada
         case "otra": estado = Date().timeIntervalSince(desde) > 6 ? .fuera : .cargando
         case "listo": estado = .listo
@@ -118,8 +119,7 @@ private struct PaginaWeb: UIViewRepresentable {
 
     var body: some View {
         NavigationStack {
-            PaginaWeb(web: t.web).ignoresSafeArea(edges: .bottom)
-                .safeAreaInset(edge: .bottom, spacing: 0) { panel }
+            VStack(spacing: 0) { PaginaWeb(web: t.web); Divider(); panel }
                 .navigationTitle(t.tienda.nombre).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { cerrar() } }
@@ -170,9 +170,10 @@ private struct PaginaWeb: UIViewRepresentable {
         case .agregando: return "Agregando…"
         case .agregada: return "Agregada."
         case .rechazada: return t.tienda == .HOMEDEPOT ? "Home Depot no la aceptó. Toca otra vez “Add to Cart” o sáltala." : "SupplyHouse no reconoció estos códigos: \(t.malos.joined(separator: ", ")). Corrígelos en Más → Catálogo."
+        case .verificar: return "\(t.tienda.nombre) quiere comprobar que eres una persona. Haz lo que pide la página y yo sigo solo."
         case .bloqueada: return "\(t.tienda.nombre) no dejó abrir la página. Espera unos minutos o ábrela en Safari."
         case .fuera: return "Estás en otra página de la tienda. Si estabas entrando a tu cuenta, termina y vuelve a la pieza."
-        case .tarda: return "No encontré el botón de agregar. Agrégala tú en la página o sáltala."
+        case .tarda: return t.linea == nil ? "La página no contestó. Mira si te pide algo o intenta otra vez." : "No encontré el botón de agregar. Agrégala tú en la página o sáltala."
         case .listo: return t.lineas.isEmpty || t.enCarrito.isEmpty ? "No se agregó nada al carrito." : faltan.isEmpty ? "Carrito listo. Revísalo y paga aquí mismo." : "Carrito listo. No se agregó: \(faltan)."
         }
     }

@@ -14,13 +14,20 @@ window.cc = window.cc || (function () {
   function r(estado, mas) { var o = mas || {}; o.estado = estado; return JSON.stringify(o) }
   function bloqueada() {
     var t = texto(document.body).slice(0, 3000)
-    return t.length < 1500 && /access denied|something went wrong|verify you are (a )?human|unusual traffic|press (&|and) hold/i.test(t)
+    return t.length < 1500 && /access denied|something went wrong|unusual traffic/i.test(t)
+  }
+
+  // La comprobación de persona la hace la persona; aquí solo se espera.
+  function verificar() {
+    var t = texto(document.body).slice(0, 3000)
+    return t.length < 1500 && (/verify you are (a )?human|security verification|press (&|and) hold|checking your browser/i.test(t) || /^just a moment/i.test(document.title))
   }
 
   // SupplyHouse: su propio cuadro "Paste Your List" recibe todo de una vez.
   var enviada = 0, quitados = []
   function supplyhouse(lista) {
     if (/viewCart/i.test(location.pathname)) return r('listo', { malos: quitados })
+    if (verificar()) return r('verificar')
     if (bloqueada()) return r('bloqueada')
     var cuadro = [].find.call(document.querySelectorAll('textarea'), visible)
     var boton = [].find.call(document.querySelectorAll('button, input[type=submit]'), function (b) { return visible(b) && /^add to cart$/i.test(texto(b) || b.value || '') })
@@ -60,6 +67,7 @@ window.cc = window.cc || (function () {
     return botones.length === 1 ? { boton: botones[0], campo: null } : null
   }
   function homedepot(id, cantidad) {
+    if (verificar()) return r('verificar')
     if (location.pathname.indexOf('/' + id) < 0) return r('otra')
     if (bloqueada()) return r('bloqueada')
     if (tocado) {
