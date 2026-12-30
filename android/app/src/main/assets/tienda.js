@@ -34,6 +34,8 @@ window.cc = window.cc || (function () {
     if (bloqueada()) return r('bloqueada')
     var cuadro = [].find.call(document.querySelectorAll('textarea'), visible)
     var boton = [].find.call(document.querySelectorAll('button, input[type=submit]'), function (b) { return visible(b) && /^add to cart$/i.test(texto(b) || b.value || '') })
+    // SupplyHouse no enciende su página hasta que alguien la mueve: basta con bajar hasta el cuadro.
+    if (cuadro && !viva(cuadro)) { cuadro.scrollIntoView({ block: 'center' }); window.dispatchEvent(new Event('scroll')) }
     if (!cuadro || !boton || !viva(cuadro)) return r('cargando')
     if (!enviada) { escribir(cuadro, lista); enviada = Date.now(); setTimeout(function () { boton.click() }, 400); return r('enviando') }
     if (Date.now() - enviada < 1500) return r('enviando')
