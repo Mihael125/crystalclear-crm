@@ -52,8 +52,8 @@ import kotlinx.coroutines.CancellationException
 
 /** Solo para la muestra y las pruebas. */
 internal var pitchAbierto = false
-internal val PITCH_DEMO: String = org.json.JSONObject().put("candidates", org.json.JSONArray().put(org.json.JSONObject().put("content", org.json.JSONObject().put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text",
-    """{"situacion":"Le gustó el precio y quedó en consultarlo con su esposa.","entrada":"Hola, {nombre}, le llamo de CrystalClear. La última vez me dijo que el precio le había gustado y que lo iba a ver con su esposa. ¿Pudieron platicarlo?","objeciones":[{"dice":"Todavía no lo hemos hablado.","respondes":"Lo entiendo, es una decisión de los dos. ¿Está ella con usted ahora? La pongo al tanto en dos minutos y resuelvo sus dudas de una vez."}],"cierre":"¿Qué les queda mejor para la instalación, entre semana o el sábado?"}"""))))))).toString()
+private const val PITCH_DEMO_DENTRO = """{"situacion":"Le gustó el precio y quedó en consultarlo con su esposa.","entrada":"Hola, {nombre}, le llamo de CrystalClear. La última vez me dijo que el precio le había gustado y que lo iba a ver con su esposa. ¿Pudieron platicarlo?","objeciones":[{"dice":"Todavía no lo hemos hablado.","respondes":"Lo entiendo, es una decisión de los dos. ¿Está ella con usted ahora? La pongo al tanto en dos minutos y resuelvo sus dudas de una vez."}],"cierre":"¿Qué les queda mejor para la instalación, entre semana o el sábado?"}"""
+internal val PITCH_DEMO: String = """{"candidates":[{"content":{"parts":[{"text":${org.json.JSONObject.quote(PITCH_DEMO_DENTRO)}}]}}]}"""
 
 /** Con las notas del cliente arma cómo abrir la llamada, qué contestar y con qué cerrar. */
 @Composable
