@@ -8,15 +8,19 @@ enum IA {
     private static var pase: (token: String, vence: Date)?
 
     static func reconocer(_ permiso: PermisoIA?, jpg: Data, catalogo: [Sistema]) async throws -> PiezaVista {
+        let piezas = catalogo.filter(\.activo)
+        return try Reconocedor.leer(await preguntar(permiso, Reconocedor.pregunta(foto: jpg.base64EncodedString(), piezas: piezas)), piezas: piezas)
+    }
+
+    /// Manda la pregunta a Gemini y devuelve lo que contestó, tal cual.
+    static func preguntar(_ permiso: PermisoIA?, _ cuerpo: Data) async throws -> Data {
         guard let permiso else { throw ProblemaIA(mensaje: "Falta autorizar la app.", autorizar: true) }
         guard let op = FirebaseApp.app()?.options, let proyecto = op.projectID else { throw ProblemaIA(mensaje: "Firebase no está listo.") }
-        let piezas = catalogo.filter(\.activo)
-        let cuerpo = Reconocedor.pregunta(foto: jpg.base64EncodedString(), piezas: piezas)
         let token = try await pedirPase(permiso.clave, proyecto, op)
         var ultimo = ProblemaIA(mensaje: "La IA no contestó."), probados: Set<String> = []
         for m in [permiso.modelo] + Reconocedor.modelos where !m.isEmpty && probados.insert(m).inserted {
             let (codigo, datos) = try await enviar("https://firebasevertexai.googleapis.com/v1beta/projects/\(proyecto)/models/\(m):generateContent", cuerpo, token, op)
-            if codigo == 200 { return try Reconocedor.leer(datos, piezas: piezas) }
+            if codigo == 200 { return datos }
             ultimo = Reconocedor.problema(codigo, datos)
             if ![404, 429, 500, 503].contains(codigo) { break }
         }
@@ -178,7 +182,7 @@ struct FotoPiezaView: View {
 }
 
 /// Se hace una sola vez, y lo hace el Dueño: registrar en Firebase la clave que usa todo el equipo.
-private struct AutorizarIA: View {
+struct AutorizarIA: View {
     @EnvironmentObject var repo: Repositorio
     @State private var clave: String?
     @State private var fallo = false

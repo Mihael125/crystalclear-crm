@@ -164,6 +164,7 @@ struct DemoView: View {
                 case "filtros": NavigationStack { FiltrosView() }
                 case "pedido": NavigationStack { ArmarPedidoView() }.onAppear { if CommandLine.arguments.last != "vacio" { _ = repo.cargar(.supplyhouse); _ = repo.cargar(.homedepot); repo.pedir("sh_UC594LF", 60); repo.pedir("sh_970-112", 40) } }
                 case "tienda": NavigationStack { ListaView() }.onAppear { _ = repo.cargar(.supplyhouse); _ = repo.cargar(.homedepot); repo.compras.removeAll { !["k5", "k6", "k7"].contains($0.id) }; repo.pedir("sh_PXLE075", 25); repo.pedir("hd_301541234", 10); repo.pedir("hd_100344359", 2); repo.pasarPedidoALista() }
+                case "pitch": PitchView(cliente: repo.cliente("1")!, respuestaDePrueba: PitchView.respuestaDemo)
                 case "foto": FotoPiezaPruebaView()
                 case "tiendahd": TiendaPruebaView(tienda: .HOMEDEPOT)
                 case "tiendash": TiendaPruebaView(tienda: .SUPPLYHOUSE)

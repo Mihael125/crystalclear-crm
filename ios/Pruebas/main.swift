@@ -192,6 +192,15 @@ igual((try? Reconocedor.leer(Data("{}".utf8), piezas: [codo])) == nil, true, "re
 igual(Reconocedor.problema(403, Data()).autorizar, true, "403 pide autorizar"); igual(Reconocedor.problema(429, Data()).autorizar, false, "429 es el límite")
 igual(String(decoding: Reconocedor.pregunta(foto: "AAA", piezas: [codo, te]), as: UTF8.self).contains("2 | Te rara |"), true, "la lista va numerada y limpia")
 
+// MARK: Preparar llamada
+let jose = Cliente(id: "x", nombre: "José de la Garza", telefono: "(832) 555-0187", correo: "jose@x.com", direccion: "123 Pine St", ciudad: "Katy", referidoPor: "Lucía Mora")
+let sinDatos = PitchIA.limpiar("Jose dice que 2499 es caro, paga 3 cuotas. Llamar al 832.555.0187 o 555-0187, jose@x.com. Vive en 45 Old Mill Rd, Katy TX 77449. Lo mandó Lucia. Mihaél le ofreció el 1/4 de enero.", jose, equipo: [Miembro(id: "m", nombre: "Mihael Pérez", correo: "m@x.com", rol: .DUENO)])
+for d in ["Jose", "832", "0187", "@", "Old Mill", "Katy", "77449", "Lucia", "Miha"] { igual(sinDatos.contains(d), false, "no se manda \(d): \(sinDatos)") }
+for d in ["2499 es caro", "3 cuotas", "1/4 de enero"] { igual(sinDatos.contains(d), true, "se queda \(d)") }
+igual(PitchIA.notas(jose, llamadas: [], equipo: []), "", "sin notas no hay nada que mandar")
+let pitch = try! PitchIA.leer(dicho("{\"situacion\":\"s\",\"entrada\":\"Hola, {nombre}.\",\"objeciones\":[{\"dice\":\"Caro\",\"respondes\":\"¿Comparado con qué?\"},{\"dice\":\"\",\"respondes\":\"x\"}],\"cierre\":\"¿Sábado?\"}"), nombre: "José de la Garza")
+igual(pitch.entrada, "Hola, José.", "el nombre se pone en el teléfono"); igual(pitch.objeciones.count, 1, "sin objeciones vacías")
+
 // MARK: Catálogo desde archivo
 let hd = Importador.leer(try! Data(contentsOf: URL(fileURLWithPath: "CrystalClearCRM/catalogo-homedepot.json")), proveedores: [], sistemas: [])!
 igual(hd.sistemas.count, CatalogoIncluido.homedepot.cuantas, "las de Home Depot"); igual(hd.proveedor?.tienda, "HOMEDEPOT", "con su tienda")

@@ -41,13 +41,19 @@ enum Reconocedor {
         return (try? JSONSerialization.data(withJSONObject: cuerpo)) ?? Data()
     }
 
-    static func leer(_ datos: Data, piezas: [Sistema]) throws -> PiezaVista {
+    /// El JSON que escribió la IA dentro de su respuesta.
+    static func contenido(_ datos: Data) throws -> [String: Any] {
         let todo = (try? JSONSerialization.jsonObject(with: datos)) as? [String: Any]
         let primero = (todo?["candidates"] as? [[String: Any]])?.first?["content"] as? [String: Any]
         let texto = ((primero?["parts"] as? [[String: Any]]) ?? []).filter { $0["thought"] as? Bool != true }.compactMap { $0["text"] as? String }.joined()
         guard let r = (try? JSONSerialization.jsonObject(with: Data(texto.utf8))) as? [String: Any] else {
-            throw ProblemaIA(mensaje: "No entendí lo que contestó la IA. Intenta con otra foto.", detalle: String(String(decoding: datos, as: UTF8.self).prefix(300)))
+            throw ProblemaIA(mensaje: "No entendí lo que contestó la IA. Intenta otra vez.", detalle: String(String(decoding: datos, as: UTF8.self).prefix(300)))
         }
+        return r
+    }
+
+    static func leer(_ datos: Data, piezas: [Sistema]) throws -> PiezaVista {
+        let r = try contenido(datos)
         func campo(_ c: String) -> String { (r[c] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         var vistas: [Sistema] = []
         for n in (r["numeros"] as? [NSNumber] ?? []).map(\.intValue) where n >= 1 && n <= piezas.count && vistas.count < maximo {

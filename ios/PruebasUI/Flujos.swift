@@ -123,4 +123,14 @@ final class Flujos: XCTestCase {
         espera(mas, "la pieza del catálogo"); mas.tap()
         espera(boton(app, "Seguir con el pedido (1 pieza)"), "botón para seguir")
     }
+
+    func testPrepararLlamada() {
+        let app = abrir("cliente")
+        espera(boton(app, "Preparar llamada"), "el botón en la ficha")
+        app.terminate()
+        let otra = abrir("pitch")
+        espera(texto(otra, "Hola, Roberto"), "la entrada con el nombre puesto")
+        boton(otra, "Ver lo que se manda").tap()
+        espera(texto(otra, "Lo consulta con su esposa"), "las notas")
+    }
 }

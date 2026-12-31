@@ -213,6 +213,7 @@ private struct ResumenCliente: View {
         VStack(alignment: .leading, spacing: 14) {
             ProximaLlamadaFicha(cliente: cliente)
             AccionesCliente(cliente: cliente)
+            if cliente.enSeguimiento { PrepararLlamada(cliente: cliente) }
             if cliente.llevaFiltros { TarjetaFiltros(cliente: cliente) }
             if cliente.estado == .VENDIDO {
                 Button(action: alInstalar) { Label("Marcar como instalado", systemImage: "wrench.and.screwdriver.fill") }
