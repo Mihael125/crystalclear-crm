@@ -152,6 +152,7 @@ class FlujosTest {
             assertEquals(c.cuantas, a.productos.size); assertEquals(c.name, a.proveedor.tienda)
             val m = a.productos.first { it.id == c.muestraId }
             assertEquals(c.muestraCodigo, m.codigo); assertTrue(m.foto.isNotEmpty())
+            if (c.name == "AMAZON") for (p in a.productos) assertEquals(p.codigo, com.crystalclear.crm.data.Tienda.asin(p))
             if (c.name == "HOMEDEPOT") for (p in a.productos) assertEquals(p.codigo, com.crystalclear.crm.data.Tienda.numeroHomeDepot(p.enlace))
         }
     }

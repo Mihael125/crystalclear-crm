@@ -6,6 +6,7 @@ import org.json.JSONObject
 enum class CatalogoIncluido(val archivo: String, val tienda: String, val cuantas: Int, val muestraId: String, val muestraCodigo: String) {
     SUPPLYHOUSE("catalogo-supplyhouse.json", "SupplyHouse", 17, "sh_UC594LF", "UC594LF"),
     HOMEDEPOT("catalogo-homedepot.json", "Home Depot", 91, "hd_301541234", "301541234"),
+    AMAZON("catalogo-amazon.json", "Amazon", 6, "amz_B0DP4KGFL1", "B0DP4KGFL1"),
 }
 
 /** Carga un catálogo desde un archivo (.json): el proveedor y sus productos con foto, sin tener que escribirlos. */
