@@ -190,4 +190,34 @@ class FlujosTest {
         assertTrue(runCatching { r.leer("{}", piezas) }.exceptionOrNull() is com.crystalclear.crm.data.ProblemaIA)
         assertTrue(r.problema(403, "{}").autorizar); assertEquals(false, r.problema(429, "").autorizar)
     }
+
+    @Test fun prepararLlamada() {
+        var enviado = ""
+        com.crystalclear.crm.data.Reconocedor.respuestaDePrueba = { enviado = it; com.crystalclear.crm.ui.screens.PITCH_DEMO }
+        try {
+            abrir(Pantalla.Cliente("1"))
+            esperar("Preparar llamada"); tocar("Preparar llamada")
+            esperar("Hola, Roberto"); esperar("Cierra con")
+            assertTrue("Van las notas", "Lo consulta con su esposa" in enviado && "Le gust" in enviado)
+            for (dato in listOf("Roberto", "Salinas", "555", "Oak Hill", "Tomball", "Ana")) assertTrue("No se manda $dato", dato !in enviado)
+        } finally { com.crystalclear.crm.data.Reconocedor.respuestaDePrueba = null }
+    }
+
+    @Test fun prepararLlamadaSinNotas() {
+        com.crystalclear.crm.data.Reconocedor.respuestaDePrueba = { error("No debe preguntar sin notas") }
+        try {
+            abrir(Pantalla.Cliente("3"))
+            esperar("Preparar llamada"); tocar("Preparar llamada")
+            esperar("todavía no tiene notas")
+        } finally { com.crystalclear.crm.data.Reconocedor.respuestaDePrueba = null }
+    }
+
+    @Test fun notasSinDatosPersonales() {
+        val cl = com.crystalclear.crm.data.Cliente("x", "José de la Garza", "(832) 555-0187", correo = "jose@x.com", direccion = "123 Pine St", ciudad = "Katy", referidoPor = "Lucía Mora")
+        val equipo = listOf(com.crystalclear.crm.data.Miembro("m", "Mihael Pérez", "m@x.com", com.crystalclear.crm.data.Rol.DUENO))
+        val t = com.crystalclear.crm.data.PitchIA.limpiar(
+            "Jose dice que 2499 es caro, paga 3 cuotas. Llamar al 832.555.0187 o 555-0187, jose@x.com. Vive en 45 Old Mill Rd, Katy TX 77449. Lo mandó Lucia. Mihaél le ofreció el 1/4 de enero.", cl, equipo)
+        for (dato in listOf("Jose", "832", "0187", "@", "Old Mill", "Katy", "77449", "Lucia", "Miha")) assertTrue("$dato sigue en: $t", dato !in t)
+        for (dato in listOf("2499 es caro", "3 cuotas", "1/4 de enero")) assertTrue("$dato se perdió en: $t", dato in t)
+    }
 }

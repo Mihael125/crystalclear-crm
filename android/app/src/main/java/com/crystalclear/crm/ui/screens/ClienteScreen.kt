@@ -431,6 +431,7 @@ private fun ResumenCliente(repo: Repositorio, cl: Cliente, cuantasFotos: Int, on
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ProximaLlamadaFicha(cl)
         AccionesCliente(cl)
+        if (cl.enSeguimiento) PrepararLlamada(repo, cl)
         if (cl.llevaFiltros) TarjetaFiltros(repo, cl)
         if (cl.estado == EstadoCliente.VENDIDO) {
             BotonPrincipal(

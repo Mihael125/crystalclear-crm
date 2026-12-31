@@ -36,7 +36,12 @@ object Reconocedor {
     suspend fun reconocer(context: Context, permiso: PermisoIA?, jpg: ByteArray, catalogo: List<Sistema>): PiezaVista {
         val piezas = catalogo.filter { it.activo }
         val cuerpo = pregunta(Base64.encodeToString(jpg, Base64.NO_WRAP), piezas)
-        respuestaDePrueba?.let { return leer(it(cuerpo), piezas) }
+        return leer(preguntar(context, permiso, cuerpo), piezas)
+    }
+
+    /** Manda la pregunta a Gemini y devuelve lo que contestó, tal cual. */
+    suspend fun preguntar(context: Context, permiso: PermisoIA?, cuerpo: String): String {
+        respuestaDePrueba?.let { return it(cuerpo) }
         permiso ?: throw ProblemaIA("Falta autorizar la app.", autorizar = true)
         return withContext(Dispatchers.IO) {
             val op = FirebaseApp.getInstance().options
@@ -46,7 +51,7 @@ object Reconocedor {
                 val (codigo, texto) = enviar(
                     context, "https://firebasevertexai.googleapis.com/v1beta/projects/${op.projectId}/models/$m:generateContent", cuerpo, pase,
                 )
-                if (codigo == 200) return@withContext leer(texto, piezas)
+                if (codigo == 200) return@withContext texto
                 ultimo = problema(codigo, texto)
                 if (codigo !in listOf(404, 429, 500, 503)) break
             }
@@ -119,11 +124,14 @@ object Reconocedor {
             .toString()
     }
 
+    /** El JSON que escribió la IA dentro de su respuesta. */
+    internal fun contenido(texto: String): JSONObject = runCatching {
+        val partes = JSONObject(texto).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
+        JSONObject((0 until partes.length()).map { partes.getJSONObject(it) }.filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") })
+    }.getOrNull() ?: throw ProblemaIA("No entendí lo que contestó la IA. Intenta otra vez.", texto.take(300))
+
     internal fun leer(texto: String, piezas: List<Sistema>): PiezaVista {
-        val r = runCatching {
-            val partes = JSONObject(texto).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
-            JSONObject((0 until partes.length()).map { partes.getJSONObject(it) }.filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") })
-        }.getOrNull() ?: throw ProblemaIA("No entendí lo que contestó la IA. Intenta con otra foto.", texto.take(300))
+        val r = contenido(texto)
         val numeros = r.optJSONArray("numeros")
         val vistas = (0 until (numeros?.length() ?: 0)).mapNotNull { piezas.getOrNull(numeros!!.optInt(it) - 1) }.distinctBy { it.id }.take(MAXIMO)
         val es = r.optBoolean("es_pieza")

@@ -199,7 +199,7 @@ private fun explicacion(v: PiezaVista): String = when {
 
 /** Se hace una sola vez, y lo hace el Dueño: registrar en Firebase la clave que usa todo el equipo. */
 @Composable
-private fun AutorizarIA(repo: Repositorio) {
+internal fun AutorizarIA(repo: Repositorio) {
     val context = LocalContext.current
     if (!repo.esDueno) {
         Text("Pídele al Dueño que entre aquí y autorice la app. Se hace una sola vez y sirve para todos.", style = MaterialTheme.typography.bodyMedium)
