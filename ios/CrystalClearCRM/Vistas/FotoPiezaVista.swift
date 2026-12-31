@@ -9,20 +9,25 @@ enum IA {
 
     static func reconocer(_ permiso: PermisoIA?, jpg: Data, catalogo: [Sistema]) async throws -> PiezaVista {
         let piezas = catalogo.filter(\.activo)
-        return try Reconocedor.leer(await preguntar(permiso, Reconocedor.pregunta(foto: jpg.base64EncodedString(), piezas: piezas)), piezas: piezas)
+        return try Reconocedor.leer(await preguntar(permiso, Reconocedor.pregunta(foto: jpg.base64EncodedString(), piezas: piezas), Reconocedor.paraFoto), piezas: piezas)
     }
 
     /// Manda la pregunta a Gemini y devuelve lo que contestó, tal cual.
-    static func preguntar(_ permiso: PermisoIA?, _ cuerpo: Data) async throws -> Data {
+    static func preguntar(_ permiso: PermisoIA?, _ cuerpo: Data, _ modelos: [String] = Reconocedor.paraTexto) async throws -> Data {
         guard let permiso else { throw ProblemaIA(mensaje: "Falta autorizar la app.", autorizar: true) }
         guard let op = FirebaseApp.app()?.options, let proyecto = op.projectID else { throw ProblemaIA(mensaje: "Firebase no está listo.") }
         let token = try await pedirPase(permiso.clave, proyecto, op)
         var ultimo = ProblemaIA(mensaje: "La IA no contestó."), probados: Set<String> = []
-        for m in [permiso.modelo] + Reconocedor.modelos where !m.isEmpty && probados.insert(m).inserted {
-            let (codigo, datos) = try await enviar("https://firebasevertexai.googleapis.com/v1beta/projects/\(proyecto)/models/\(m):generateContent", cuerpo, token, op)
+        for m in [permiso.modelo] + modelos where !m.isEmpty && probados.insert(m).inserted {
+            let codigo: Int, datos: Data
+            do { (codigo, datos) = try await enviar("https://firebasevertexai.googleapis.com/v1beta/projects/\(proyecto)/models/\(m):generateContent", Reconocedor.para(m, cuerpo), token, op) }
+            catch let e as URLError where e.code == .timedOut {
+                ultimo = ProblemaIA(mensaje: "La IA de Google está tardando mucho. No es tu internet: espera un minuto e intenta otra vez.", detalle: "\(m) no contestó en \(Int(Reconocedor.espera)) segundos")
+                continue
+            }
             if codigo == 200 { return datos }
-            ultimo = Reconocedor.problema(codigo, datos)
-            if ![404, 429, 500, 503].contains(codigo) { break }
+            ultimo = Reconocedor.problema(codigo, datos, m)
+            if ![400, 404, 429, 500, 503, 504].contains(codigo) { break }
         }
         throw ultimo
     }
@@ -42,7 +47,7 @@ enum IA {
 
     private static func enviar(_ url: String, _ cuerpo: Data, _ pase: String?, _ op: FirebaseOptions) async throws -> (Int, Data) {
         guard let u = URL(string: url) else { throw ProblemaIA(mensaje: "Firebase no está listo.") }
-        var q = URLRequest(url: u, timeoutInterval: 60)
+        var q = URLRequest(url: u, timeoutInterval: Reconocedor.espera)
         q.httpMethod = "POST"; q.httpBody = cuerpo
         q.setValue("application/json", forHTTPHeaderField: "Content-Type")
         q.setValue(op.apiKey, forHTTPHeaderField: "x-goog-api-key")
@@ -53,6 +58,7 @@ enum IA {
             return ((r as? HTTPURLResponse)?.statusCode ?? 0, datos)
         } catch {
             if (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            if let e = error as? URLError, e.code == .timedOut { throw e }
             throw ProblemaIA(mensaje: "No hay conexión. Revisa el internet e intenta otra vez.", detalle: error.localizedDescription)
         }
     }
