@@ -133,4 +133,12 @@ final class Flujos: XCTestCase {
         boton(otra, "Ver lo que se manda").tap()
         espera(texto(otra, "Lo consulta con su esposa"), "las notas")
     }
+
+    func testEscribirMensaje() {
+        let app = abrir("mensaje")
+        espera(boton(app, "Cerrar la venta"), "para qué es"); boton(app, "Cerrar la venta").tap()
+        boton(app, "Escribir con IA").tap()
+        espera(texto(app, "Hola, Roberto, le escribo"), "el mensaje con el nombre puesto")
+        espera(boton(app, "WhatsApp"), "por dónde mandarlo")
+    }
 }

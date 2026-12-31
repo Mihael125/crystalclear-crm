@@ -199,6 +199,8 @@ for d in ["Jose", "832", "0187", "@", "Old Mill", "Katy", "77449", "Lucia", "Mih
 for d in ["2499 es caro", "3 cuotas", "1/4 de enero"] { igual(sinDatos.contains(d), true, "se queda \(d)") }
 igual(PitchIA.notas(jose, llamadas: [], equipo: []), "", "sin notas no hay nada que mandar")
 let pitch = try! PitchIA.leer(dicho("{\"situacion\":\"s\",\"entrada\":\"Hola, {nombre}.\",\"objeciones\":[{\"dice\":\"Caro\",\"respondes\":\"¿Comparado con qué?\"},{\"dice\":\"\",\"respondes\":\"x\"}],\"cierre\":\"¿Sábado?\"}"), nombre: "José de la Garza")
+igual(try! MensajeIA.leer(dicho("```json\n{\"mensajes\":[\"Hola, {nombre}.\",\"\",\"Hola, {nombre}.\",\"Dos\"]}\n```"), nombre: "José de la Garza"), ["Hola, José.", "Dos"], "mensajes sin vacíos ni repetidos")
+igual((try? MensajeIA.leer(dicho("{}"), nombre: "J")) == nil, true, "sin mensajes da aviso")
 igual(pitch.entrada, "Hola, José.", "el nombre se pone en el teléfono"); igual(pitch.objeciones.count, 1, "sin objeciones vacías")
 
 // MARK: Catálogo desde archivo

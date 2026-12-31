@@ -42,12 +42,12 @@ jobs:
           viva() { xcrun simctl spawn $ID launchctl list | grep -q com.crystalclear.crm && echo "VIVA:$1" || { echo "SE_CERRO:$1"; echo "SE_CERRO=1" >> $GITHUB_ENV; }; }
           abrir() { xcrun simctl launch $ID com.crystalclear.crm -demo $1 "$PWD/Pruebas/capturas/formulario.png" >/dev/null; sleep ${4:-4}; viva $2; foto $2; xcrun simctl terminate $ID com.crystalclear.crm || true; }
           xcrun simctl launch $ID com.crystalclear.crm; sleep 12; viva login; foto login; xcrun simctl terminate $ID com.crystalclear.crm
-          for p in cliente pitch foto; do abrir $p $p "" 7; done
+          for p in cliente pitch mensaje; do abrir $p $p "" 7; done
           xcrun simctl ui $ID appearance dark
-          for p in pitch; do abrir $p ${p}_oscuro; done
+          for p in mensaje; do abrir $p ${p}_oscuro; done
           xcrun simctl ui $ID appearance light
           xcrun simctl ui $ID content_size accessibility-medium
-          for p in pitch; do abrir $p ${p}_grande; done
+          for p in mensaje; do abrir $p ${p}_grande; done
       - name: Tocar la app como una persona
         working-directory: ios
         run: |

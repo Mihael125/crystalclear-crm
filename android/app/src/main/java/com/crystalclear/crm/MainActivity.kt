@@ -178,6 +178,10 @@ class MainActivity : ComponentActivity() {
                 com.crystalclear.crm.data.Reconocedor.respuestaDePrueba = { com.crystalclear.crm.ui.screens.PITCH_DEMO }
                 com.crystalclear.crm.ui.screens.pitchAbierto = true
             }
+            if (demo == "mensaje") {
+                com.crystalclear.crm.data.Reconocedor.respuestaDePrueba = { com.crystalclear.crm.ui.screens.MENSAJE_DEMO }
+                com.crystalclear.crm.ui.screens.mensajeAbierto = true
+            }
             if (demo.startsWith("tienda")) { repo.pedir("sh_PXLE075", 25); repo.pedir("hd_301541234", 10); repo.pedir("hd_100344359", 2); repo.pasarPedidoALista(); repo.compras.removeAll { it.id in listOf("k1", "k2", "k3", "k4") } }
             setContent {
                 CrystalClearTema {
@@ -488,7 +492,7 @@ fun App(
 }
 
 private fun pantallaDemo(nombre: String): Pantalla = when (nombre) {
-    "cliente", "pitch" -> Pantalla.Cliente("1")
+    "cliente", "pitch", "mensaje" -> Pantalla.Cliente("1")
     "completa" -> Pantalla.FichaCompleta("1")
     "editar" -> Pantalla.EditarCliente("1")
     "registrar" -> Pantalla.Registrar("1")

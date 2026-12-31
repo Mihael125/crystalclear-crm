@@ -166,7 +166,7 @@ internal fun abrirOtraApp(context: Context, siNoHay: String, vararg intentos: In
 }
 
 /** Los últimos diez dígitos, o null si el teléfono está incompleto. */
-private fun diezDigitos(telefono: String): String? =
+internal fun diezDigitos(telefono: String): String? =
     telefono.filter { it in '0'..'9' }.takeLast(10).takeIf { it.length == 10 }
 
 private fun marcarNumero(context: Context, telefono: String) {
@@ -431,7 +431,10 @@ private fun ResumenCliente(repo: Repositorio, cl: Cliente, cuantasFotos: Int, on
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ProximaLlamadaFicha(cl)
         AccionesCliente(cl)
-        if (cl.enSeguimiento) PrepararLlamada(repo, cl)
+        if (cl.enSeguimiento) {
+            PrepararLlamada(repo, cl)
+            EscribirMensaje(repo, cl)
+        }
         if (cl.llevaFiltros) TarjetaFiltros(repo, cl)
         if (cl.estado == EstadoCliente.VENDIDO) {
             BotonPrincipal(
