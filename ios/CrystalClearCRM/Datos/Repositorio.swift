@@ -315,6 +315,27 @@ final class Repositorio: ObservableObject {
         return nuevas.count
     }
 
+    /// nil si el Dueño todavía no lo ha creado o no hay internet.
+    func permisoIA() async -> PermisoIA? {
+        guard !esDemo, let d = try? await empresa.collection("config").document("ia").getDocument(), let clave = d.get("clave") as? String, !clave.isEmpty else { return nil }
+        return PermisoIA(clave: clave, modelo: d.get("modelo") as? String ?? "")
+    }
+    /// Crea la clave una sola vez; después sirve para todos los teléfonos del equipo.
+    func crearPermisoIA() async -> PermisoIA? {
+        guard !esDemo else { return nil }
+        if let ya = await permisoIA() { return ya }
+        let doc = empresa.collection("config").document("ia"), clave = UUID().uuidString.lowercased()
+        // Revisa en la nube antes de escribir, para no cambiar una clave que ya está registrada.
+        let puesta = try? await db.runTransaction { t, fallo in
+            do {
+                let ya = try t.getDocument(doc).get("clave") as? String ?? ""
+                if ya.isEmpty { t.setData(["clave": clave], forDocument: doc, merge: true) }
+                return ya.isEmpty ? clave : ya
+            } catch { fallo?.pointee = error as NSError; return nil }
+        }
+        return (puesta as? String).map { PermisoIA(clave: $0, modelo: "") }
+    }
+
     /// Los catálogos que vienen con la app y todavía no se han cargado.
     var catalogosPorCargar: [CatalogoIncluido] {
         guard esDueno, esDemo || cargadas.contains("sistemas") else { return [] }

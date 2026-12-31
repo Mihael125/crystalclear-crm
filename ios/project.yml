@@ -45,6 +45,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSpeechRecognitionUsageDescription: "Para que puedas dictar clientes, notas y compras."
         NSMicrophoneUsageDescription: "Para escuchar lo que dictas."
+        NSCameraUsageDescription: "Para tomarle foto a una pieza y buscarla en tu catálogo."
         NSPhotoLibraryUsageDescription: "Para agregar fotos de los proyectos terminados y tu foto de perfil."
         CFBundleURLTypes:
           - CFBundleURLSchemes: ["$(REVERSED_CLIENT_ID)"]

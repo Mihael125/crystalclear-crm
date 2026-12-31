@@ -114,4 +114,13 @@ final class Flujos: XCTestCase {
         espera(boton(app, "Sí, marcar 2 productos"), "confirmación"); boton(app, "Sí, marcar 2 productos").tap()
         XCTAssertTrue(texto(app, "Carrito listo").waitForNonExistence(timeout: 8), "Se cierra y queda comprado")
     }
+
+    func testFotoDeLaPieza() {
+        let app = abrir("foto")
+        espera(texto(app, "Codo negro de 90"), "lo que vio la IA")
+        espera(texto(app, "Escoge la tuya"), "pide escoger la medida")
+        let mas = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Agregar una de Codo negro PEX 3/4")).firstMatch
+        espera(mas, "la pieza del catálogo"); mas.tap()
+        espera(boton(app, "Seguir con el pedido (1 pieza)"), "botón para seguir")
+    }
 }

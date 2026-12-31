@@ -37,6 +37,7 @@ struct ArmarPedidoView: View {
     @State private var viendo: Sistema?
     @State private var hechos = 0
     @State private var agregadas: Int?
+    @State private var conFoto = false
 
     private var visibles: [Sistema] {
         let palabras = Organizador.normalizar(busqueda).split(separator: " ").map(String.init)
@@ -52,6 +53,9 @@ struct ArmarPedidoView: View {
         let lista = visibles
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
+                if repo.sistemas.contains(where: { $0.activo }) {
+                    Button { conFoto = true } label: { CapsulaAccion(texto: "Buscar con una foto de la pieza", icono: "camera") }.buttonStyle(AlTocar())
+                }
                 ForEach(repo.catalogosPorCargar) { cargar($0) }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -73,6 +77,7 @@ struct ArmarPedidoView: View {
         .navigationTitle("Armar pedido").navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { if repo.piezasPedidas > 0 { barra } }
         .sheet(item: $viendo) { s in FichaPieza(sistema: s) }
+        .fullScreenCover(isPresented: $conFoto) { FotoPiezaView() }
         .sensoryFeedback(.success, trigger: hechos)
         .alert("Agregado a la lista", isPresented: Binding(get: { agregadas != nil }, set: { if !$0 { agregadas = nil } })) {
             Button("Listo") { cerrar() }
@@ -110,7 +115,7 @@ struct ArmarPedidoView: View {
     }
 }
 
-private struct TarjetaPieza: View {
+struct TarjetaPieza: View {
     let sistema: Sistema
     let cantidad: Int
     let alVer: () -> Void
@@ -160,7 +165,7 @@ private struct TarjetaPieza: View {
 }
 
 /// La pieza en grande: para saber qué es.
-private struct FichaPieza: View {
+struct FichaPieza: View {
     @Environment(\.dismiss) private var cerrar
     let sistema: Sistema
     var body: some View {

@@ -170,7 +170,7 @@ class FlujosTest {
             esperar("Codo negro de 90"); esperar("Escoge la tuya")
             val clientes = repo.clientes.flatMap { listOf(it.nombre, it.telefono) }.filter { it.length > 4 }
             assertTrue("No se mandan datos de clientes", clientes.none { it in enviado })
-            assertTrue("Va la foto", "image/jpeg" in enviado)
+            assertTrue("Va la foto", "inlineData" in enviado)
             pantalla.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(hasContentDescription("Agregar una de Codo negro PEX 3/4", substring = true))
             pantalla.onAllNodes(hasContentDescription("Agregar una de Codo negro PEX 3/4", substring = true)).onFirst().performClick()
             esperar("Seguir con el pedido (1 pieza)"); tocar("Seguir con el pedido")

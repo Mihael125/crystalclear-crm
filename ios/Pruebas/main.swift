@@ -182,6 +182,16 @@ igual(Tienda.listaSupplyHouse(GrupoProveedor(proveedor: Proveedor(id: "sh", nomb
 for (e, n) in [("https://www.homedepot.com/p/Apollo-1-in-x-10-ft-White-PEX-B-Pipe-APPW101/301541234", "301541234"), ("https://www.homedepot.com/p/301541234?x=1", "301541234")] { igual(Tienda.numeroHomeDepot(e), n, "enlace de Home Depot") }
 igual(Tienda.numeroHomeDepot("https://www.homedepot.com/cart"), nil, "el carrito no es un producto")
 
+// MARK: Foto de una pieza
+let codo = Sistema(id: "a", nombre: "Codo", proveedorId: "p"), te = Sistema(id: "b", nombre: "Te | rara", proveedorId: "p")
+func dicho(_ t: String) -> Data { try! JSONSerialization.data(withJSONObject: ["candidates": [["content": ["parts": [["text": "pensando", "thought": true], ["text": t]]]]]]) }
+let vista = try! Reconocedor.leer(dicho("{\"es_pieza\":true,\"descripcion\":\"Te\",\"medida\":\"1 in\",\"busqueda\":\"tee\",\"numeros\":[2,2,99,0,1]}"), piezas: [codo, te])
+igual(vista.piezas.map(\.id), ["b", "a"], "sin repetidas ni números que no existen"); igual(vista.medida, "1 in", "medida leída")
+igual((try! Reconocedor.leer(dicho("{\"es_pieza\":false,\"numeros\":[1]}"), piezas: [codo])).piezas.count, 0, "si no es pieza, no propone nada")
+igual((try? Reconocedor.leer(Data("{}".utf8), piezas: [codo])) == nil, true, "respuesta rara da aviso")
+igual(Reconocedor.problema(403, Data()).autorizar, true, "403 pide autorizar"); igual(Reconocedor.problema(429, Data()).autorizar, false, "429 es el límite")
+igual(String(decoding: Reconocedor.pregunta(foto: "AAA", piezas: [codo, te]), as: UTF8.self).contains("2 | Te rara |"), true, "la lista va numerada y limpia")
+
 // MARK: Catálogo desde archivo
 let hd = Importador.leer(try! Data(contentsOf: URL(fileURLWithPath: "CrystalClearCRM/catalogo-homedepot.json")), proveedores: [], sistemas: [])!
 igual(hd.sistemas.count, CatalogoIncluido.homedepot.cuantas, "las de Home Depot"); igual(hd.proveedor?.tienda, "HOMEDEPOT", "con su tienda")
