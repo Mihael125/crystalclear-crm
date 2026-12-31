@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
@@ -118,7 +119,7 @@ internal fun cargarCatalogo(context: Context, repo: Repositorio, c: CatalogoIncl
 // ---------- Armar pedido: el catálogo con fotos y cantidades ----------
 
 @Composable
-fun ArmarPedidoScreen(repo: Repositorio, padding: PaddingValues, onLista: () -> Unit) {
+fun ArmarPedidoScreen(repo: Repositorio, padding: PaddingValues, onFoto: () -> Unit = {}, onLista: () -> Unit) {
     val context = LocalContext.current
     val vibrar = LocalHapticFeedback.current
     var busqueda by rememberSaveable { mutableStateOf("") }
@@ -141,6 +142,9 @@ fun ArmarPedidoScreen(repo: Repositorio, padding: PaddingValues, onLista: () -> 
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (repo.sistemas.any { it.activo }) item(key = "foto") {
+                BotonCapsula("Buscar con una foto de la pieza", Icons.Outlined.PhotoCamera, onFoto, Modifier.fillMaxWidth())
+            }
             items(repo.catalogosPorCargar, key = { "cargar" + it.name }) { c ->
                 Tarjeta {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -195,7 +199,7 @@ fun ArmarPedidoScreen(repo: Repositorio, padding: PaddingValues, onLista: () -> 
 }
 
 @Composable
-private fun TarjetaPieza(s: Sistema, cantidad: Int, onVer: () -> Unit, onCambio: (Int) -> Unit) {
+internal fun TarjetaPieza(s: Sistema, cantidad: Int, onVer: () -> Unit, onCambio: (Int) -> Unit) {
     val gris = MaterialTheme.colorScheme.onSurfaceVariant
     Tarjeta {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -234,7 +238,7 @@ private fun TarjetaPieza(s: Sistema, cantidad: Int, onVer: () -> Unit, onCambio:
 /** La pieza en grande: para saber qué es. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FichaPieza(s: Sistema, onCerrar: () -> Unit) {
+internal fun FichaPieza(s: Sistema, onCerrar: () -> Unit) {
     val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = onCerrar) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

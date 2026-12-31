@@ -156,4 +156,38 @@ class FlujosTest {
             if (c.name == "HOMEDEPOT") for (p in a.productos) assertEquals(p.codigo, com.crystalclear.crm.data.Tienda.numeroHomeDepot(p.enlace))
         }
     }
+
+    @Test fun fotoDeLaPieza() {
+        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        repo.cargarDemo()
+        repo.importar(ctx.assets.open("catalogo-homedepot.json").bufferedReader().use { it.readText() })
+        var enviado = ""
+        com.crystalclear.crm.data.Reconocedor.respuestaDePrueba = { enviado = it; com.crystalclear.crm.ui.screens.respuestaDemo(repo.sistemas) }
+        com.crystalclear.crm.ui.screens.fotoDemo = android.util.Base64.decode(repo.sistemas.first { it.id == "hd_305103988" }.foto, 0)
+        try {
+            pantalla.setContent { CrystalClearTema { App(repo, inicial = Pantalla.ArmarPedido) {} } }
+            esperar("Buscar con una foto"); tocar("Buscar con una foto")
+            esperar("Codo negro de 90"); esperar("Escoge la tuya")
+            val clientes = repo.clientes.flatMap { listOf(it.nombre, it.telefono) }.filter { it.length > 4 }
+            assertTrue("No se mandan datos de clientes", clientes.none { it in enviado })
+            assertTrue("Va la foto", "image/jpeg" in enviado)
+            pantalla.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(hasContentDescription("Agregar una de Codo negro PEX 3/4", substring = true))
+            pantalla.onAllNodes(hasContentDescription("Agregar una de Codo negro PEX 3/4", substring = true)).onFirst().performClick()
+            esperar("Seguir con el pedido (1 pieza)"); tocar("Seguir con el pedido")
+            esperar("Agregar a la lista")
+            assertEquals(1, repo.pedido["hd_305103988"])
+        } finally { com.crystalclear.crm.data.Reconocedor.respuestaDePrueba = null; com.crystalclear.crm.ui.screens.fotoDemo = null }
+    }
+
+    @Test fun respuestasDeLaIA() {
+        val r = com.crystalclear.crm.data.Reconocedor
+        val piezas = listOf(com.crystalclear.crm.data.Sistema(id = "a", nombre = "Codo", proveedorId = "p"), com.crystalclear.crm.data.Sistema(id = "b", nombre = "Te", proveedorId = "p"))
+        fun dicho(t: String) = org.json.JSONObject().put("candidates", org.json.JSONArray().put(org.json.JSONObject().put("content", org.json.JSONObject().put("parts",
+            org.json.JSONArray().put(org.json.JSONObject().put("text", "pensando").put("thought", true)).put(org.json.JSONObject().put("text", t)))))).toString()
+        val v = r.leer(dicho("""{"es_pieza":true,"descripcion":"Te","medida":"1 in","busqueda":"tee","numeros":[2,2,99,0,1]}"""), piezas)
+        assertEquals(listOf("b", "a"), v.piezas.map { it.id }); assertEquals("1 in", v.medida)
+        assertEquals(0, r.leer(dicho("""{"es_pieza":false,"descripcion":"","medida":"","busqueda":"","numeros":[1]}"""), piezas).piezas.size)
+        assertTrue(runCatching { r.leer("{}", piezas) }.exceptionOrNull() is com.crystalclear.crm.data.ProblemaIA)
+        assertTrue(r.problema(403, "{}").autorizar); assertEquals(false, r.problema(429, "").autorizar)
+    }
 }

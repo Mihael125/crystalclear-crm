@@ -29,6 +29,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Le presta a la cámara un solo archivo donde dejar la foto de la pieza. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fotos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/fotos" />
+        </provider>
+
         <receiver
             android:name=".ReceptorAvisos"
             android:exported="false" />

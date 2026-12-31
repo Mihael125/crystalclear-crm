@@ -214,6 +214,28 @@ class Nube(private val repo: Repositorio) {
         tarea.addOnFailureListener { revisar(it) }
     }
 
+    /** null si el Dueño todavía no lo ha creado o no hay internet. */
+    internal suspend fun permisoIA(): PermisoIA? = try {
+        val d = leer(empresa.collection("config").document("ia"))
+        d?.getString("clave")?.takeIf { it.isNotBlank() }?.let { PermisoIA(it, d.getString("modelo").orEmpty()) }
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+
+    /** Crea la clave una sola vez; después sirve para todos los teléfonos del equipo. */
+    internal suspend fun crearPermisoIA(): PermisoIA? {
+        permisoIA()?.let { return it }
+        val clave = java.util.UUID.randomUUID().toString()
+        return try {
+            val doc = empresa.collection("config").document("ia")
+            // Revisa en la nube antes de escribir, para no cambiar una clave que ya está registrada.
+            val puesta = db.runTransaction { t ->
+                val ya = t.get(doc).getString("clave").orEmpty()
+                if (ya.isEmpty()) t.set(doc, mapOf("clave" to clave), SetOptions.merge())
+                ya.ifEmpty { clave }
+            }.await()
+            PermisoIA(puesta, "")
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+    }
+
     internal fun crear(l: Llamada) {
         empresa.collection("llamadas").document(l.id).set(l.campos).addOnFailureListener { revisar(it) }
     }

@@ -1,6 +1,7 @@
 package com.crystalclear.crm
 
 import com.crystalclear.crm.ui.screens.ArmarPedidoScreen
+import com.crystalclear.crm.ui.screens.FotoPiezaScreen
 import com.crystalclear.crm.ui.screens.TiendaScreen
 import com.crystalclear.crm.data.CatalogoIncluido
 import com.crystalclear.crm.ui.screens.FiltrosScreen
@@ -104,6 +105,7 @@ sealed interface Pantalla {
     data object CompraRapida : Pantalla
     data object Filtros : Pantalla
     data object ArmarPedido : Pantalla
+    data object FotoPieza : Pantalla
     data class Tienda(val proveedorId: String) : Pantalla
     data class EditarCliente(val id: String) : Pantalla
     data class Instalado(val id: String) : Pantalla
@@ -166,8 +168,12 @@ class MainActivity : ComponentActivity() {
         if (demo != null) {
             val captura = intent.getStringExtra("captura")?.let(android.net.Uri::parse)
             repo.cargarDemo(vacio = demo == "vacio")
-            if (demo == "tienda" || demo == "tiendahd" || demo == "tiendash" || demo == "pedido" || demo == "sistemas") CatalogoIncluido.entries.forEach { com.crystalclear.crm.ui.screens.cargarCatalogo(this, repo, it) }
+            if (demo == "tienda" || demo == "tiendahd" || demo == "tiendash" || demo == "pedido" || demo == "foto" || demo == "sistemas") CatalogoIncluido.entries.forEach { com.crystalclear.crm.ui.screens.cargarCatalogo(this, repo, it) }
             if (demo == "pedido") { repo.pedir("sh_UC594LF", 60); repo.pedir("sh_970-112", 40) }
+            if (demo == "foto") {
+                com.crystalclear.crm.data.Reconocedor.respuestaDePrueba = { com.crystalclear.crm.ui.screens.respuestaDemo(repo.sistemas) }
+                com.crystalclear.crm.ui.screens.fotoDemo = android.util.Base64.decode(repo.sistemas.first { it.id == "hd_305103988" }.foto, 0)
+            }
             if (demo.startsWith("tienda")) { repo.pedir("sh_PXLE075", 25); repo.pedir("hd_301541234", 10); repo.pedir("hd_100344359", 2); repo.pasarPedidoALista(); repo.compras.removeAll { it.id in listOf("k1", "k2", "k3", "k4") } }
             setContent {
                 CrystalClearTema {
@@ -312,6 +318,7 @@ fun App(
         Pantalla.CompraRapida -> "Compra rápida"
         Pantalla.Filtros -> "Cambio de filtros"
         Pantalla.ArmarPedido -> "Armar pedido"
+        Pantalla.FotoPieza -> "Foto de la pieza"
         is Pantalla.Tienda -> repo.proveedor(actual.proveedorId)?.nombre ?: "Tienda"
         else -> ""
     }
@@ -417,7 +424,8 @@ fun App(
                 Pantalla.Compras -> ComprasScreen(repo, padding) { ir(Pantalla.EditarCompra(it)) }
                 Pantalla.Lista -> ListaScreen(repo, padding, onTienda = { ir(Pantalla.Tienda(it)) }) { ir(Pantalla.ArmarPedido) }
                 is Pantalla.Tienda -> TiendaScreen(repo, pantalla.proveedorId, padding) { cerrar(pantalla) }
-                Pantalla.ArmarPedido -> ArmarPedidoScreen(repo, padding) { pestana(Pantalla.Lista) }
+                Pantalla.ArmarPedido -> ArmarPedidoScreen(repo, padding, onFoto = { ir(Pantalla.FotoPieza) }) { pestana(Pantalla.Lista) }
+                Pantalla.FotoPieza -> FotoPiezaScreen(repo, padding) { cerrar(pantalla) }
                 Pantalla.Mas -> MasScreen(
                     repo, padding,
                     onPerfil = { ir(Pantalla.Perfil) },
@@ -494,5 +502,6 @@ private fun pantallaDemo(nombre: String): Pantalla = when (nombre) {
     "tiendahd" -> Pantalla.Tienda("homedepot")
     "tiendash" -> Pantalla.Tienda("sh")
     "pedido" -> Pantalla.ArmarPedido
+    "foto" -> Pantalla.FotoPieza
     else -> Pantalla.Hoy
 }
